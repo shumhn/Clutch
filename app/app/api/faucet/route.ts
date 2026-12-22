@@ -1,78 +1,150 @@
-/**
- * Devnet player faucet — server-side only (the faucet key never reaches the
- * browser). POST { address } → 0.1 devnet SOL (fees + delegation deposits)
- * + 100 mock USDC. Both are required for a fresh wallet to play end-to-end.
- */
+/** Bounded, local-only devnet starter funds. The mint key stays on the server. */
 import { NextRequest, NextResponse } from "next/server";
+import { readFile, writeFile, mkdir, rmdir, stat } from "node:fs/promises";
+import { join } from "node:path";
 import {
-  Connection,
-  Keypair,
-  LAMPORTS_PER_SOL,
-  PublicKey,
-  SystemProgram,
-  Transaction,
+  Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction,
 } from "@solana/web3.js";
 import {
-  getOrCreateAssociatedTokenAccount,
-  mintTo,
+  getAccount, getAssociatedTokenAddressSync, getMint,
+  getOrCreateAssociatedTokenAccount, mintTo,
 } from "@solana/spl-token";
+import { USDC_MINT } from "@/lib/consts";
 
 export const runtime = "nodejs";
-
-const USDC_MINT = new PublicKey("QuF6eYfFbrxNk2CSWwKRAePR76eBXtUrNoPT6u4Y815");
 const RPC = process.env.BASE_RPC ?? "https://rpc.magicblock.app/devnet";
-const SOL_DROP = BigInt(0.1 * LAMPORTS_PER_SOL);
-const USDC_DROP = 100n * 10n ** 6n;
+const SOL_DROP = 60_000_000;
+const USDC_DROP = 12_000_000n;
+const MIN_SOL = 50_000_000;
+const MIN_USDC = 5_000_000n;
+const MAX_SOL_SPEND = 600_000_000;
+const ledgerFile = join(process.cwd(), ".faucet-ledger.json");
+const lockDir = ledgerFile + ".lock";
+type Grant = { sol: number; usdc: number };
+type Ledger = { spentLamports: number; wallets: Record<string, Grant> };
+
+function local(req: NextRequest) {
+  const host = req.headers.get("host")?.split(":")[0];
+  return host === "127.0.0.1" || host === "localhost";
+}
+function enabled(req: NextRequest) {
+  return local(req) && process.env.FAUCET_LOCAL_ENABLED === "1" &&
+    !!(process.env.FAUCET_KEYPAIR_PATH || process.env.FAUCET_KEYPAIR);
+}
+function fail(error: string, status: number) {
+  return NextResponse.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
+}
+async function signer() {
+  const raw = process.env.FAUCET_KEYPAIR_PATH
+    ? await readFile(process.env.FAUCET_KEYPAIR_PATH, "utf8")
+    : process.env.FAUCET_KEYPAIR;
+  if (!raw) throw Error("Funding key unavailable.");
+  return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(raw)));
+}
+async function readLedger(): Promise<Ledger> {
+  try {
+    return JSON.parse(await readFile(ledgerFile, "utf8")) as Ledger;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return { spentLamports: 0, wallets: {} };
+  }
+}
+async function lock() {
+  for (let attempt = 0; attempt < 50; attempt++) {
+    try {
+      await mkdir(lockDir);
+      return;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      const age = await stat(lockDir).then((s) => Date.now() - s.mtimeMs).catch(() => 0);
+      if (age > 120_000) {
+        await rmdir(lockDir).catch(() => {});
+        continue;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  }
+  throw Error("Funding is busy. Try again in a few seconds.");
+}
+
+export async function GET(req: NextRequest) {
+  return NextResponse.json(
+    { enabled: enabled(req), network: "devnet", sol: 0.06, mockUsdc: 12 },
+    { headers: { "Cache-Control": "no-store" } },
+  );
+}
 
 export async function POST(req: NextRequest) {
+  if (!enabled(req)) return fail("Devnet starter funds are unavailable on this server.", 503);
+  const origin = req.headers.get("origin");
+  const host = req.headers.get("host");
+  if (!host || !origin || (origin !== `http://${host}` && origin !== `https://${host}`))
+    return fail("Open the local Clutch app to request devnet funds.", 403);
+  if (!req.headers.get("content-type")?.startsWith("application/json"))
+    return fail("Expected JSON.", 415);
+  let owner: PublicKey;
   try {
-    if (process.env.NODE_ENV === "production" && process.env.FAUCET_PUBLIC_ENABLED !== "1")
-      return NextResponse.json({ error: "devnet faucet disabled" }, { status: 503 });
-    const raw = process.env.FAUCET_KEYPAIR;
-    if (!raw)
-      return NextResponse.json(
-        { error: "faucet not configured" },
-        { status: 503 }
-      );
-    const { address } = await req.json();
-    const owner = new PublicKey(address);
+    const body = await req.json();
+    owner = new PublicKey(body.address);
+    if (!PublicKey.isOnCurve(owner.toBytes())) throw Error();
+  } catch {
+    return fail("Invalid wallet address.", 400);
+  }
 
-    const authority = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(raw)));
+  try {
+    await lock();
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : "Funding is busy.", 503);
+  }
+  try {
+    const authority = await signer();
     const connection = new Connection(RPC, "confirmed");
-
-    // 0.1 SOL for fees + delegation deposits (skip if already funded).
+    if ((await connection.getGenesisHash()) !== "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG")
+      throw Error("Funding requires Solana devnet.");
+    const mint = await getMint(connection, USDC_MINT);
+    if (!mint.mintAuthority?.equals(authority.publicKey) || mint.decimals !== 6)
+      throw Error("The local funding key is not the mock USDC mint authority.");
+    const id = owner.toBase58();
+    const ledger = await readLedger();
+    const grant = (ledger.wallets[id] ??= { sol: 0, usdc: 0 });
+    const beforeSol = await connection.getBalance(owner);
+    const ata = getAssociatedTokenAddressSync(USDC_MINT, owner);
+    const beforeUsdc = await getAccount(connection, ata).then((a) => a.amount).catch(() => 0n);
     let solSig: string | null = null;
-    const bal = await connection.getBalance(owner);
-    if (bal < 0.02 * LAMPORTS_PER_SOL) {
-      const tx = new Transaction().add(
-        SystemProgram.transfer({
-          fromPubkey: authority.publicKey,
-          toPubkey: owner,
-          lamports: SOL_DROP,
-        })
-      );
+    let usdcSig: string | null = null;
+
+    if (beforeSol < MIN_SOL && grant.sol < 2 && ledger.spentLamports + SOL_DROP <= MAX_SOL_SPEND) {
+      if ((await connection.getBalance(authority.publicKey)) < LAMPORTS_PER_SOL / 2 + SOL_DROP)
+        throw Error("The local devnet SOL reserve is low.");
+      const tx = new Transaction().add(SystemProgram.transfer({
+        fromPubkey: authority.publicKey, toPubkey: owner, lamports: SOL_DROP,
+      }));
+      const latest = await connection.getLatestBlockhash();
       tx.feePayer = authority.publicKey;
-      tx.recentBlockhash = (await connection.getLatestBlockhash()).blockhash;
+      tx.recentBlockhash = latest.blockhash;
       tx.sign(authority);
       solSig = await connection.sendRawTransaction(tx.serialize());
+      const result = await connection.confirmTransaction({ signature: solSig, ...latest }, "confirmed");
+      if (result.value.err) throw Error("Devnet SOL transfer failed.");
+      grant.sol++;
+      ledger.spentLamports += SOL_DROP;
+      await writeFile(ledgerFile, JSON.stringify(ledger));
     }
-
-    // Avoid minting another batch to a wallet that still has demo funds.
-    const ata = await getOrCreateAssociatedTokenAccount(
-      connection,
-      authority,
-      USDC_MINT,
-      owner
-    );
-    const usdcSig = ata.amount > 0n ? null : await mintTo(
-      connection, authority, USDC_MINT, ata.address, authority, USDC_DROP
-    );
-
-    return NextResponse.json({ ok: true, solSig, usdcSig });
-  } catch (e: any) {
-    return NextResponse.json(
-      { error: e.message?.slice(0, 120) ?? "faucet error" },
-      { status: 500 }
-    );
+    if (beforeUsdc < MIN_USDC && grant.usdc < 2) {
+      const account = await getOrCreateAssociatedTokenAccount(connection, authority, USDC_MINT, owner);
+      usdcSig = await mintTo(connection, authority, USDC_MINT, account.address, authority, USDC_DROP);
+      grant.usdc++;
+      await writeFile(ledgerFile, JSON.stringify(ledger));
+    }
+    const sol = await connection.getBalance(owner);
+    const mockUsdc = await getAccount(connection, ata).then((a) => Number(a.amount) / 1e6).catch(() => 0);
+    if (sol < MIN_SOL || mockUsdc < 5)
+      return fail("The local demo funding limit is reached for this wallet.", 429);
+    return NextResponse.json({ ok: true, sol: sol / LAMPORTS_PER_SOL, mockUsdc, solSig, usdcSig },
+      { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    return fail(error instanceof Error ? error.message.slice(0, 120) : "Funding failed.", 500);
+  } finally {
+    await rmdir(lockDir).catch(() => {});
   }
 }

@@ -1,0 +1,32 @@
+[
+  {
+    "symbol": "AAPLx",
+    "mint": "7SQ7AoEA8tYfPJE1CPQkUQ2DeQFan5eth92vjnKswdBd",
+    "coinGeckoId": "apple-xstock",
+    "units": 300000
+  },
+  {
+    "symbol": "TSLAx",
+    "mint": "ByDtiKrxCV71LpK695aSG5Fyq3gkXmj3e2am3jnfXUvi",
+    "coinGeckoId": "tesla-xstock",
+    "units": 250000
+  },
+  {
+    "symbol": "NVDAx",
+    "mint": "CCoFvEVn4zpTRzgHivomJFR79PR8WAaBQ3s16YSTf3P4",
+    "coinGeckoId": "nvidia-xstock",
+    "units": 700000
+  },
+  {
+    "symbol": "COINx",
+    "mint": "HH2HkBu1UaZKauAUieohM38BWacXfMjP9SHJfx37Rmya",
+    "coinGeckoId": "coinbase-xstock",
+    "units": 1000000
+  },
+  {
+    "symbol": "PLTRx",
+    "mint": "C5YdCw4sDzjxrMLQxeKQdrgTKMkFZT1RsTPSt8Sv67Yz",
+    "coinGeckoId": "palantir-xstock",
+    "units": 500000
+  }
+]
