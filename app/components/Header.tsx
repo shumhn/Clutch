@@ -73,16 +73,17 @@ export default function Header() {
       const j = await r.json();
       if (!r.ok) throw new Error(j.error ?? "faucet failed");
       setFaucetMsg(`Ready: ${j.sol.toFixed(3)} devnet SOL · ${j.mockUsdc} mock USDC`);
-    } catch (e: any) {
-      setFaucetError(e.message ?? "Funds could not be added. Try again.");
+    } catch (e: unknown) {
+      setFaucetError(
+        e instanceof Error ? e.message : "Funds could not be added. Try again.",
+      );
     } finally {
       setFaucetBusy(false);
     }
   }, [publicKey]);
 
   useEffect(() => {
-    if (!faucetAvailable || !publicKey || sol == null || usdc == null)
-      return;
+    if (!faucetAvailable || !publicKey || sol == null || usdc == null) return;
     const address = publicKey.toBase58();
     if ((sol >= 0.05 && usdc >= 5) || autoAttempted.current.has(address)) return;
     autoAttempted.current.add(address);
@@ -90,59 +91,79 @@ export default function Header() {
   }, [faucetAvailable, publicKey, sol, usdc, faucet]);
 
   return (
-    <header className="site-header">
-      <div className="page-container header-inner">
-        <Link href="/" aria-label="Clutch home">
+    <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#070b12]/80 backdrop-blur-xl">
+      <div className="mx-auto flex h-16 max-w-[1220px] items-center justify-between gap-4 px-4 sm:px-6">
+        <Link href="/" aria-label="Clutch home" className="shrink-0">
           <BrandMark />
         </Link>
-        <nav className="main-nav" aria-label="Main navigation">
-          <Link href="/clutch" className="nav-active">
-            Play
+
+        {/* Centered floating pill nav (distinct from PnL Royale's left-aligned links) */}
+        <nav
+          className="hidden items-center gap-1 rounded-full border border-white/[0.08] bg-[#0e1520]/90 p-1 md:flex"
+          aria-label="Main navigation"
+        >
+          <Link
+            href="/clutch"
+            className="rounded-full bg-[#22d3ee] px-4 py-1.5 text-xs font-semibold text-[#03151c] transition-colors"
+          >
+            Arena
           </Link>
-          <Link href="/clutch#how-it-works">
-            How to play
+          <Link
+            href="/clutch#odds"
+            className="rounded-full px-3.5 py-1.5 text-xs font-medium text-[#94a3b8] transition-colors hover:text-white"
+          >
+            Pull odds
           </Link>
-          <Link href="/clutch#odds">
-            Prize odds
+          <Link
+            href="/clutch#how-it-works"
+            className="rounded-full px-3.5 py-1.5 text-xs font-medium text-[#94a3b8] transition-colors hover:text-white"
+          >
+            Rules
           </Link>
         </nav>
-        <div className="header-actions">
+
+        <div className="flex items-center gap-2">
+          <span className="hidden items-center gap-1.5 rounded-full bg-[#00F5A0] px-3 py-1 text-[11px] font-bold tracking-wide text-[#022014] shadow-[0_0_20px_-6px_#00F5A0] sm:flex">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#022014]" />
+            Devnet
+          </span>
+
           {publicKey && (
             <>
-              <span className="wallet-balance" title="Devnet SOL and Clutch mock USDC. Wallet apps may hide unverified mock tokens.">
-                {sol == null ? "—" : `${sol.toFixed(3)} SOL`} ·{" "}
-                {usdc == null ? "—" : `${usdc.toLocaleString()} mock USDC`}
+              <span
+                className="num hidden items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#0e1520] px-3 py-1.5 text-xs text-white/90 lg:flex"
+                title="Devnet SOL and Clutch mock USDC"
+              >
+                <img src="/brand/usdc.svg" alt="" width={14} height={14} className="rounded-full" />
+                {usdc == null ? "—" : `${usdc.toLocaleString()}`}
+                <span className="text-[#64748b]">·</span>
+                <span className="text-[#94a3b8]">{sol == null ? "—" : `${sol.toFixed(2)} SOL`}</span>
               </span>
               {faucetAvailable && (
                 <button
                   onClick={faucet}
                   disabled={faucetBusy}
-                  className="funds-button"
-                  title="Local demo: up to 0.06 devnet SOL and 12 mock USDC when low"
+                  className="inline-flex h-9 items-center gap-1 rounded-full border border-white/10 bg-white/[0.07] px-3 text-xs font-semibold text-white transition-colors hover:border-[#22d3ee]/40 hover:bg-white/[0.12] disabled:opacity-40"
                 >
-                  <Plus size={14} />
-                  {faucetBusy ? "Adding…" : "Get funds"}
+                  <Plus size={13} />
+                  {faucetBusy ? "Adding…" : "Faucet"}
                 </button>
               )}
             </>
           )}
+
           <ConnectButton />
         </div>
       </div>
+
       {faucetError && (
-        <div className="page-container pb-3 text-sm text-red-400" role="alert">
+        <div className="mx-auto max-w-[1220px] px-4 pb-3 text-xs text-[#ff6b4a] sm:px-6" role="alert">
           {faucetError}
         </div>
       )}
       {faucetMsg && !faucetError && (
-        <div className="page-container pb-3 text-sm text-emerald-300" role="status">
+        <div className="mx-auto max-w-[1220px] px-4 pb-3 text-xs text-[#22d3ee] sm:px-6" role="status">
           {faucetMsg}
-        </div>
-      )}
-      {publicKey && (
-        <div className="page-container mobile-funding-status" aria-label="Devnet balances">
-          {sol == null ? "—" : `${sol.toFixed(3)} devnet SOL`} ·{" "}
-          {usdc == null ? "—" : `${usdc.toLocaleString()} mock USDC`}
         </div>
       )}
     </header>

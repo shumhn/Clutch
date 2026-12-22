@@ -7,15 +7,12 @@ export default function ErrorPage({
   reset: () => void;
 }) {
   return (
-    <div className="page-container py-24">
+    <div className="py-24">
       <div className="surface mx-auto max-w-md p-8 text-center">
-        <p className="eyebrow">LET’S TRY THAT AGAIN</p>
-        <h1 className="mt-4 font-display text-3xl tracking-tight">
-          Clutch hit a snag.
-        </h1>
-        <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-          Your wallet and on-chain match are still there. Reload Clutch to
-          continue.
+        <p className="kicker text-[#22d3ee]">Recoverable error</p>
+        <h1 className="display mt-3 text-3xl text-white">Clutch hit a snag.</h1>
+        <p className="mt-3 text-sm leading-relaxed text-[#94a3b8]">
+          Your wallet and on-chain match are still intact. Reload to continue.
         </p>
         <button onClick={reset} className="button-primary mt-6">
           Try again
