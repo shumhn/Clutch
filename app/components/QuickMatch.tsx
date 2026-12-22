@@ -45,7 +45,7 @@ export function MatchStage({
     : bot ? "You vs House Bot"
     : "Rival found";
   return (
-    <section className="qm" aria-label="Quick match" data-searching={searching} data-connecting-bot={connectingBot} data-warmup={warmup} data-charged={charge === 5}>
+    <section className="qm" aria-label="Quick match" data-searching={searching} data-warmup={warmup} data-charged={charge === 5}>
       <div className="qm-kicker num"><Swords size={15} /> Quick match{warmup && <SetupClock />}</div>
       <div role="status" aria-atomic="true">
         <h1 className="display">{title}</h1>
@@ -180,12 +180,10 @@ export default function QuickMatch({
             continue;
           }
           if (!/^[a-f0-9]{32}$/.test(result.match) || (!result.bot && !result.rival)) break;
-          // Let the scanner register on fast responses without adding a player search.
-          if (botOnly) {
-            const remaining = 550 - (Date.now() - startedAt);
-            if (remaining > 0) await new Promise((resolve) => window.setTimeout(resolve, remaining));
-            controller.signal.throwIfAborted();
-          }
+          // Keep the same scanner beat for both hosts while the connection runs in parallel.
+          const remaining = SEARCH_MS - (Date.now() - startedAt);
+          if (remaining > 0) await new Promise((resolve) => window.setTimeout(resolve, remaining));
+          controller.signal.throwIfAborted();
           setPair(result);
           handedOff = true;
           window.clearTimeout(timeout);
