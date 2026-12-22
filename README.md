@@ -6,9 +6,13 @@ Clutch is a **devnet demo**. Its mock USDC and mock stock tokens are test assets
 
 ## Try it
 
-Run the [local app](http://localhost:3000/clutch) for the full funded test flow, or use **Try live demo** on the deployed site to explore the game without a wallet. The local faucet can grant a new guest wallet 100 mock USDC and 0.06 devnet SOL from a capped test budget. A browser guest wallet is stored in that browser only; clearing browser storage loses access to it.
+- **[Try live demo](https://clutch-pack.vercel.app/clutch?demo=1)** plays five rounds in your browser without a wallet or on-chain transactions.
+- **[Quick match](http://localhost:3000/clutch)** runs locally. It searches for a player for two seconds, then tries the funded House Bot. The in-memory queue and bot worker require a persistent server, so the public site leads with the demo.
+- **[Challenge a friend](https://clutch-pack.vercel.app/clutch)** opens a devnet room you can share by link. Both players need funded devnet wallets.
 
-The public Vercel site shows the app and wallet-free live demo. Its **on-chain friend challenge** requires two wallets already funded with this project's mock USDC and devnet SOL. The local faucet and funded House bot are intentionally disabled on public hosts. Quick match currently needs the local process and is **not a reliable public Vercel flow**: its in-memory queue and spawned bot worker are not durable serverless infrastructure. We do not present the public demo as a completed paid match.
+With the guest treasury enabled and funded, **Connect wallet → Play instantly** creates a browser wallet and requests **0.5 devnet SOL and 50 mock USDC** for a new guest. Clearing browser storage loses access to that wallet.
+
+Music starts automatically where the browser allows it. Otherwise, the first interaction starts playback. The header toggle remembers your choice.
 
 ## How a match works
 
@@ -27,6 +31,19 @@ flowchart LR
 ```
 
 The private deck uses a MagicBlock TEE validator and private permission. The public match initially holds a seed commitment, not every future draw. The client authenticates the delegated validator, and the base-chain program independently replays the committed seed before payout. **TEE execution is a trust assumption**; public replay alone does not prove every private instruction. The deployed program is upgradeable and has not had a third-party audit.
+
+## How MagicBlock is used
+
+The [Rust program](programs/clutch/Cargo.toml) and [web client](app/package.json) use version 0.18.2 of their respective MagicBlock rollup SDKs. Solana handles entry escrow and final payouts. MagicBlock runs the five rounds.
+
+| Feature | Where in code | What it does |
+| --- | --- | --- |
+| **Private Ephemeral Rollup (Delegation)** | `route` ([`lib.rs:259-274`](programs/clutch/src/lib.rs#L259-L274)) | After both players fund 5 mock USDC, `delegate_room` and `delegate_deck` move `MatchRoom` and `Deck` to MagicBlock's devnet TEE validator (`MTEWGuqxUpYZGFJQcp8tLN7x5v9BSeoFHYWQQ3n3xzo`) so all 5 rounds run off the base layer with session keys. |
+| **Private Permissions (TEE Secrecy)** | `shuffle` ([`lib.rs:276-295`](programs/clutch/src/lib.rs#L276-L295)), [`clutch-chain.ts:159-171`](app/lib/clutch-chain.ts#L159-L171) | `CreateEphemeralPermissionCpi` locks `Deck` with `is_private: true, members: []` so unrevealed draws and opponent Clutch choices stay hidden. The client checks `verifyTeeRpcIntegrity` and authenticates via `getAuthToken` against `https://devnet-tee.magicblock.app`. |
+| **Verifiable Randomness (VRF)** | `shuffle` → `dealt` ([`lib.rs:298-331`](programs/clutch/src/lib.rs#L298-L331)) | `create_request_randomness_ix_const` + `invoke_signed_vrf` request one seed from MagicBlock's ephemeral VRF queue. The `dealt` callback keeps the seed inside private `Deck` and writes only its SHA-256 `commitment` to `MatchRoom`. One seed deterministically produces the 5 stock positions, 10 base cards, and 10 replacement cards. |
+| **Commit & Undelegate** | `finish` ([`lib.rs:399-434`](programs/clutch/src/lib.rs#L399-L434)) → `distribute` ([`lib.rs:436-440`](programs/clutch/src/lib.rs#L436-L440)) | After round 5, `CloseEphemeralPermissionCpi` closes the permission, clears the private deck, reveals the seed on `MatchRoom`, and calls `MagicIntentBundleBuilder::commit_and_undelegate`. Base-layer Solana independently verifies the commitment and Clutch choices before paying each mock stock-token prize. |
+
+After a settled match or refund, open the transaction history in the room. Switch between Solana and MagicBlock to inspect signatures. The UI distinguishes confirmed transactions, failed attempts and locally saved receipts that could not be verified.
 
 ## Devnet proof
 
@@ -50,10 +67,12 @@ Open <http://localhost:3000/clutch>. The default devnet RPC is `https://rpc.magi
 | `NEXT_PUBLIC_BASE_RPC` | Browser-visible Solana devnet RPC | Optional; defaults to MagicBlock devnet RPC |
 | `BASE_RPC` | Server-side Solana devnet RPC | Optional |
 | `COINGECKO_API_KEY` | Server-only reference market quotes | Optional; unavailable state is shown without it |
-| `FAUCET_LOCAL_ENABLED`, `FAUCET_KEYPAIR_PATH` | Capped local guest funding | Disabled |
+| `FAUCET_PUBLIC_KEYPAIR_PATH` | Local path to a funded devnet guest treasury | Local only |
+| `FAUCET_PUBLIC_ENABLED`, `FAUCET_PUBLIC_KEYPAIR` | Set the flag to `1` and supply a separate devnet treasury as a server secret | Optional guest grants while funded |
+| `FAUCET_LOCAL_ENABLED`, `FAUCET_KEYPAIR_PATH` | Legacy local mint faucet, 0.06 devnet SOL and 100 mock USDC | Disabled |
 | `HOUSE_BOT_ENABLED`, `HOUSE_BOT_KEYPAIR_PATH` | Funded local House opponent | Disabled |
 
-The local funding key must control the mock USDC mint and hold devnet SOL. The House key must hold its own 5 mock USDC and enough devnet SOL. `app/.env.example` documents the values and local caps.
+Fund the guest treasury with devnet SOL and mock USDC. Only the legacy local faucet needs mock USDC mint authority. The House key must hold its own 5 mock USDC and enough devnet SOL. `app/.env.example` documents the values and local caps.
 
 ## Build and test
 
