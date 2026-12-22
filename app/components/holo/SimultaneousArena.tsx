@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   ArrowRight,
   Bot,
@@ -40,38 +41,39 @@ type DemoMatch = {
   rivalSwapped: boolean;
 };
 
+const sealedMatch = (): DemoMatch => ({
+  assets: [0, 1, 2, 3, 4],
+  baseCards: Array(10).fill(0),
+  replacements: Array(10).fill(0),
+  cards: Array(10).fill(0),
+  round: 0,
+  phase: "sealed",
+  clutchAt: [-1, -1],
+  youSwapped: false,
+  rivalSwapped: false,
+});
+
 const createDemoMatch = (): DemoMatch => {
-  const order = [0, 1, 2, 3, 4];
-  for (let i = order.length - 1; i > 0; i--) {
+  const assets = [0, 1, 2, 3, 4];
+  for (let i = assets.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
-    [order[i], order[j]] = [order[j], order[i]];
+    [assets[i], assets[j]] = [assets[j], assets[i]];
   }
   const baseCards = Array.from({ length: 10 }, () => demoRoll(false));
-  const replacements = Array.from({ length: 10 }, () => demoRoll(true));
   return {
-    assets: order,
+    ...sealedMatch(),
+    assets,
     baseCards,
-    replacements,
+    replacements: Array.from({ length: 10 }, () => demoRoll(true)),
     cards: [...baseCards],
-    round: 0,
-    phase: "sealed",
-    clutchAt: [-1, -1],
-    youSwapped: false,
-    rivalSwapped: false,
   };
 };
 
 /** Interactive zero-wallet side-by-side live demo with Web Audio SFX & live lead meter. */
-export function DemoBattle({
-  onExit,
-  onStartReal,
-  battleLabel,
-}: {
-  onExit: () => void;
-  onStartReal: () => void;
-  battleLabel: string;
-}) {
-  const [match, setMatch] = useState<DemoMatch>(() => createDemoMatch());
+export function DemoBattle() {
+  const [match, setMatch] = useState<DemoMatch>(sealedMatch);
+  const transition = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(transition.current), []);
   const [sfx, setSfx] = useState(true);
   const [confetti, setConfetti] = useState(0);
   const [confettiTone, setConfettiTone] = useState<"win" | "rare" | "clutch">("win");
@@ -121,9 +123,11 @@ export function DemoBattle({
   const ripTogether = () => {
     if (match.phase !== "sealed") return;
     playRipSfx(sfx);
-    setMatch((m) => ({ ...m, phase: "ripping", youSwapped: false, rivalSwapped: false }));
-    setTimeout(() => {
-      playFlipSfx(sfx, myCard >= 5 || rivalCard >= 5);
+    const current = match.round === 0 ? createDemoMatch() : match;
+    setMatch({ ...current, phase: "ripping", youSwapped: false, rivalSwapped: false });
+    transition.current = setTimeout(() => {
+      const index = current.round * 2;
+      playFlipSfx(sfx, current.cards[index] >= 5 || current.cards[index + 1] >= 5);
       setMatch((m) => ({ ...m, phase: "choice" }));
     }, 500);
   };
@@ -165,7 +169,7 @@ export function DemoBattle({
         youSwapped,
         rivalSwapped,
       }));
-      setTimeout(() => {
+      transition.current = setTimeout(() => {
         if (r === 4) {
           playWinSfx(sfx);
           setConfettiTone("win");
@@ -188,7 +192,7 @@ export function DemoBattle({
   const replay = () => {
     setSplashKey(null);
     setDismissedSplash(null);
-    setMatch(createDemoMatch());
+    setMatch(sealedMatch());
   };
 
   const winner = youTotal === rivalTotal ? null : youTotal > rivalTotal ? 0 : 1;
@@ -224,13 +228,12 @@ export function DemoBattle({
           >
             {sfx ? <Volume2 size={14} /> : <VolumeX size={14} />}
           </button>
-          <button
-            type="button"
-            onClick={onExit}
+          <Link
+            href="/clutch"
             className="glass inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium text-white/90 hover:bg-white/[0.12]"
           >
             <X size={13} /> Exit
-          </button>
+          </Link>
         </div>
       </div>
 
@@ -482,9 +485,9 @@ export function DemoBattle({
             <button type="button" onClick={replay} className="button-secondary">
               <RotateCcw size={15} /> Play again
             </button>
-            <button type="button" onClick={onStartReal} className="button-primary">
-              {battleLabel} <ArrowRight size={16} />
-            </button>
+            <Link href="/clutch" className="button-primary">
+              Back to Arena <ArrowRight size={16} />
+            </Link>
           </div>
         </div>
       )}

@@ -45,7 +45,6 @@ import {
   TearableFoilPack,
 } from "@/components/holo/ClutchPack";
 import { ConfettiBurst } from "@/components/holo/ConfettiBurst";
-import { DemoBattle } from "@/components/holo/SimultaneousArena";
 import { RaritySplash } from "@/components/holo/RaritySplash";
 import MatchHistory from "@/components/MatchHistory";
 import QuickMatch, { MatchStage } from "@/components/QuickMatch";
@@ -107,7 +106,6 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
   const hasRemoteBot = Boolean(process.env.NEXT_PUBLIC_QUICK_MATCH_BACKEND);
   const [botOnly, setBotOnly] = useState(hasRemoteBot);
   const hideQuickMatch = publicHost && !hasRemoteBot && !quickMatchAvailable;
-  const [demoOpen, setDemoOpen] = useState(false);
   const [sfx, setSfx] = useState(true);
   const router = useRouter();
   const [quickRoom, setQuickRoom] = useState<Pairing | null>(null);
@@ -222,7 +220,6 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    if (!isRoom && params.get("demo") === "1") setDemoOpen(true);
     if (initialRoomId) {
       const saved = sessionStorage.getItem("quick-room-" + initialRoomId);
       if (saved) setQuickRoom(JSON.parse(saved));
@@ -261,7 +258,6 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
   // connected wallet on load must never start a match or submit an entry.
   async function startQuickMatch() {
     if (hideQuickMatch || isRoom || !loaded || busy || wallet.connecting) return;
-    setDemoOpen(false);
     setEntryStatus("");
     setError("");
     try {
@@ -273,7 +269,6 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
   }
 
   function challengeFriend() {
-    setDemoOpen(false);
     if (publicHost && !who) {
       setError("Connect a funded devnet wallet to invite a friend.");
       return;
@@ -282,7 +277,6 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
   }
 
   async function openOrJoin(pair?: Pairing) {
-    setDemoOpen(false);
     setError("");
     setBusy(true);
     try {
@@ -662,13 +656,7 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
       )}
 
       {/* ---------- FLIPPED HERO (PACKS LEFT, COPY/CTA RIGHT) OR LIVE ARENA ---------- */}
-      {demoOpen && !isRoom ? (
-        <DemoBattle
-          onExit={() => setDemoOpen(false)}
-          battleLabel={hideQuickMatch ? "Challenge a friend" : "Quick match"}
-          onStartReal={hideQuickMatch ? challengeFriend : startQuickMatch}
-        />
-      ) : !isRoom ? (
+      {!isRoom ? (
         <section className="grid grid-cols-1 items-center gap-10 py-6 sm:py-10 lg:grid-cols-[0.94fr_1.06fr] lg:gap-12">
           {/* LEFT: Dual floating foil packs with soft studio spotlights */}
           <div className="fade-up order-2 lg:order-1">
@@ -703,15 +691,10 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
                   Quick match <ArrowRight size={16} />
                 </button>
               )}
-              <button
-                type="button"
-                className={hideQuickMatch ? "button-primary" : "button-secondary"}
-                disabled={busy || wallet.connecting}
-                onClick={() => { setError(""); setDemoOpen(true); }}
-              >
+              <Link href="/clutch/demo" className={hideQuickMatch ? "button-primary" : "button-secondary"}>
                 <Play size={14} className={hideQuickMatch ? "fill-current" : "fill-cyan-400 text-cyan-400"} />
                 Try live demo
-              </button>
+              </Link>
             </div>
 
             <p className="mt-3 text-sm text-slate-300" role="status">

@@ -10,7 +10,7 @@
     width: 100%;
     gap: 8px;
   }
-  .cl-play-actions button {
+  .cl-play-actions :is(button, a) {
     flex: 1;
     font-size: 14px;
     padding-inline: 8px;

@@ -6,11 +6,28 @@ import { useConnection, useWallet } from "./Providers";
 import ConnectButton from "./ConnectButton";
 import { USDC_MINT } from "@/lib/consts";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Plus } from "lucide-react";
 import BrandMark from "./BrandMark";
 import MusicToggle from "./MusicToggle";
 
 export default function Header() {
+  const pathname = usePathname();
+  if (pathname !== "/clutch/demo") return <ArenaHeader />;
+
+  return (
+    <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#070b12]/80 backdrop-blur-xl">
+      <div className="mx-auto flex h-16 max-w-[1220px] items-center justify-between gap-2 px-4 sm:px-6">
+        <Link href="/clutch" aria-label="Clutch Arena">
+          <BrandMark />
+        </Link>
+        <MusicToggle />
+      </div>
+    </header>
+  );
+}
+
+function ArenaHeader() {
   const { connection } = useConnection();
   const { publicKey, walletName } = useWallet();
   const [usdc, setUsdc] = useState<number | null>(null);
