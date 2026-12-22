@@ -136,6 +136,11 @@
   transform-origin: left;
   animation: qm-progress linear both;
 }
+.qm[data-connecting-bot=true] .qm-track div {
+  width: 40%;
+  animation: qm-indeterminate 1.15s ease-in-out infinite alternate;
+}
+@keyframes qm-indeterminate { to { transform: translateX(150%); } }
 .qm-steps, .qm-steps li { display: flex; align-items: center; justify-content: center; }
 .qm-steps { height: 20px; font-size: 11px; color: #8799af; }
 .qm-steps li { gap: 6px; }

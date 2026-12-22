@@ -23,7 +23,7 @@ function SetupClock() {
 }
 
 export function MatchStage({
-  player, rival, bot, status, children, failed = false, step = 0, warmup = false,
+  player, rival, bot, status, children, failed = false, step = 0, warmup = false, connectingBot = false,
 }: {
   player: string;
   rival?: string;
@@ -33,16 +33,22 @@ export function MatchStage({
   failed?: boolean;
   step?: number;
   warmup?: boolean;
+  connectingBot?: boolean;
 }) {
   const [taps, setTaps] = useState(0);
   const charge = taps === 0 ? 0 : (taps - 1) % 5 + 1;
   const tap = () => setTaps((count) => count + 1);
   const searching = !bot && !rival && !failed;
+  const title = failed ? "Match paused"
+    : connectingBot ? "Connecting to House Bot"
+    : searching ? "Finding a rival"
+    : bot ? "You vs House Bot"
+    : "Rival found";
   return (
-    <section className="qm" aria-label="Quick match" data-searching={searching} data-warmup={warmup} data-charged={charge === 5}>
+    <section className="qm" aria-label="Quick match" data-searching={searching} data-connecting-bot={connectingBot} data-warmup={warmup} data-charged={charge === 5}>
       <div className="qm-kicker num"><Swords size={15} /> Quick match{warmup && <SetupClock />}</div>
       <div role="status" aria-atomic="true">
-        <h1 className="display">{failed ? "Match paused" : searching ? "Finding a rival" : bot ? "You vs House Bot" : "Rival found"}</h1>
+        <h1 className="display">{title}</h1>
         <p className="qm-status" key={status}>{status}</p>
       </div>
       <div className="qm-duel">
@@ -68,10 +74,10 @@ export function MatchStage({
               </div>
             )}
           </div>
-          <strong>{bot ? <Bot size={19} /> : rival ? <UserRound size={16} /> : <Radar size={17} />}
-            {bot ? "House Bot" : rival ? "Player" : failed ? "Offline" : "Searching"}
+          <strong>{bot || connectingBot ? <Bot size={19} /> : rival ? <UserRound size={16} /> : <Radar size={17} />}
+            {bot || connectingBot ? "House Bot" : rival ? "Player" : failed ? "Offline" : "Searching"}
           </strong>
-          <small className="num">{bot ? (step < 2 ? "No player found" : "Clutch · devnet") : rival ? short(rival) : "Open seat"}</small>
+          <small className="num">{connectingBot ? "Connecting…" : bot ? "Clutch · devnet" : rival ? short(rival) : "Open seat"}</small>
         </div>
       </div>
       {warmup && (
@@ -89,7 +95,7 @@ export function MatchStage({
           <div className="qm-track" aria-hidden="true"><div style={{ animationDuration: SEARCH_MS + "ms" }} /></div>
         ) : !failed && (
           <ol className="qm-steps num" aria-label="Match progress">
-            {["Rival", "Entry", "Join", "Secure", "Deal"].map((label, i) => (
+            {[bot ? "Bot" : "Rival", "Entry", "Join", "Secure", "Deal"].map((label, i) => (
               <li key={label} aria-current={step === i ? "step" : undefined}
                 className={step > i ? "qm-done" : ""}>
                 {step > i ? <Check size={13} /> : <i />}{label}
@@ -126,6 +132,7 @@ export default function QuickMatch({
     const ticket = crypto.randomUUID().replaceAll("-", "");
     const controller = new AbortController();
     let handedOff = false;
+    let disposed = false;
     let submitted = false;
     const post = (leave = false) => fetch("/api/pair", {
       method: "POST",
@@ -173,6 +180,12 @@ export default function QuickMatch({
             continue;
           }
           if (!/^[a-f0-9]{32}$/.test(result.match) || (!result.bot && !result.rival)) break;
+          // Let the scanner register on fast responses without adding a player search.
+          if (botOnly) {
+            const remaining = 550 - (Date.now() - startedAt);
+            if (remaining > 0) await new Promise((resolve) => window.setTimeout(resolve, remaining));
+            controller.signal.throwIfAborted();
+          }
           setPair(result);
           handedOff = true;
           window.clearTimeout(timeout);
@@ -182,6 +195,7 @@ export default function QuickMatch({
         }
         throw Error("The queue closed. Try again.");
       } catch (e) {
+        if (disposed) return;
         setFailure(controller.signal.aborted ? "Connection timed out. Try again." :
           e instanceof Error ? e.message : "Could not connect to the queue.");
         cancel();
@@ -193,6 +207,7 @@ export default function QuickMatch({
     const start = window.setTimeout(search, 0);
     window.addEventListener("pagehide", cancel);
     return () => {
+      disposed = true;
       window.clearTimeout(start);
       window.removeEventListener("pagehide", cancel);
       cancel();
@@ -200,16 +215,18 @@ export default function QuickMatch({
   }, [player, attempt, botOnly]);
 
   const issue = failure || error;
+  const connectingBot = !pair && !issue && (botOnly || fallback);
   return (
-    <MatchStage key={attempt} player={player} rival={pair?.rival} bot={botOnly || fallback || pair?.bot}
+    <MatchStage key={attempt} player={player} rival={pair?.rival} bot={pair?.bot} connectingBot={connectingBot}
       failed={!!issue} step={pair ? 1 : 0}
-      status={issue || (pair ? status : (botOnly || fallback) ? "Connecting to the House Bot…"
+      status={issue || (pair ? status || "Preparing your entry…"
+        : connectingBot ? "Getting the bot’s seat ready on devnet."
         : "Looking for a player for 2 seconds, then the House Bot steps in.")}>
       {failure && <button className="button-primary" onClick={() => {
         setFailure(""); setPair(undefined); setFallback(false); setAttempt((n) => n + 1);
       }}>Try again</button>}
       {(!pair || issue) && <button className="button-secondary" onClick={onCancel}>
-        <X size={16} />{issue ? "Back to lobby" : botOnly ? "Cancel" : "Cancel search"}
+        <X size={16} />{issue ? "Back to lobby" : connectingBot ? "Cancel" : "Cancel search"}
       </button>}
     </MatchStage>
   );
