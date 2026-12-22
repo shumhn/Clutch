@@ -189,6 +189,7 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
+    if (!isRoom && params.get("demo") === "1") setDemoOpen(true);
     if (params.get("mode") === "quick" &&
         ["localhost", "127.0.0.1"].includes(location.hostname)) setMode("quick");
     const matchId = params.get("match") || "";
@@ -548,7 +549,14 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
       {demoOpen && !isRoom ? (
         <DemoBattle
           onExit={() => setDemoOpen(false)}
-          onStartReal={openOrJoin}
+          onStartReal={() => {
+            if (publicHost && !who) {
+              setDemoOpen(false);
+              setError("Connect a funded Solana devnet wallet to start an on-chain battle.");
+              return;
+            }
+            void openOrJoin();
+          }}
         />
       ) : !isRoom ? (
         <section className="grid items-center gap-10 py-6 sm:py-10 lg:grid-cols-[0.94fr_1.06fr] lg:gap-12">

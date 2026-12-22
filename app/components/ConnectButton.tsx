@@ -56,6 +56,15 @@ export default function ConnectButton() {
     }
   };
 
+  const playInstantly = () => {
+    if (guestAvailable === true) {
+      void choose("Guest");
+      return;
+    }
+    setModal(false);
+    window.location.assign("/clutch?demo=1");
+  };
+
   const address = publicKey?.toBase58() ?? "";
   const short = address ? `${address.slice(0, 4)}…${address.slice(-4)}` : "";
 
@@ -122,9 +131,9 @@ export default function ConnectButton() {
               <button ref={closeButton} type="button" onClick={() => setModal(false)} aria-label="Close wallet dialog" className="rounded-full p-2 text-white/60 hover:bg-white/10 hover:text-white"><X size={20} /></button>
             </div>
 
-            <button type="button" onClick={() => void choose("Guest")} disabled={connecting || guestAvailable === false} className="mt-7 flex min-h-[72px] w-full items-center gap-4 rounded-2xl bg-[#22d3ee] px-4 text-left text-[#03151c] transition hover:bg-[#67e8f9] disabled:opacity-50">
+            <button type="button" onClick={playInstantly} disabled={connecting} className="mt-7 flex min-h-[72px] w-full items-center gap-4 rounded-2xl bg-[#22d3ee] px-4 text-left text-[#03151c] transition hover:bg-[#67e8f9] disabled:opacity-50">
               <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-black/10"><Zap size={23} /></span>
-              <span className="flex-1"><strong className="block text-base">{connecting ? "Setting up your wallet…" : "Play instantly"}</strong><span className="block text-xs font-medium opacity-65">{guestAvailable === false ? "Guest funding is unavailable on this server" : "Browser guest wallet · 100 mock USDC on local devnet"}</span></span>
+              <span className="flex-1"><strong className="block text-base">{connecting ? "Setting up your wallet…" : "Play instantly"}</strong><span className="block text-xs font-medium opacity-65">{guestAvailable === true ? "Browser guest wallet · 100 mock USDC on local devnet" : "Wallet-free practice · no tokens or transactions"}</span></span>
               <span className="text-xl">↗</span>
             </button>
 
@@ -141,7 +150,7 @@ export default function ConnectButton() {
               })}
             </div>
             {error && <p role="alert" className="mt-4 rounded-xl bg-rose-500/10 px-3 py-2 text-sm text-rose-200">{error}</p>}
-            <p className="mt-6 text-xs leading-relaxed text-white/45">Guest keys stay in this browser. Clearing browser data loses access. Devnet mock tokens have no cash value; never send real assets to a guest wallet.</p>
+            <p className="mt-6 text-xs leading-relaxed text-white/45">{guestAvailable === true ? "Guest keys stay in this browser. Clearing browser data loses access. Devnet mock tokens have no cash value." : "Practice uses no wallet. For an on-chain match, connect a funded Solana devnet wallet."}</p>
           </div>
         </div>,
         document.body,
