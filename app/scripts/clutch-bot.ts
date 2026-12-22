@@ -20,6 +20,7 @@ async function run() {
   const session = existsSync(sessionFile)
     ? Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(sessionFile, "utf8"))))
     : Keypair.generate();
+  void privateConnection(session).catch(() => {}); // Retry on demand after delegation.
   let er: Connection | undefined;
   let failures = 0;
   let actions = 0;
@@ -36,12 +37,14 @@ async function run() {
   };
   console.log("Clutch bot", id, bot.publicKey.toString());
   while (Date.now() < end && actions < 50) {
+    let wait = 550;
     try {
       const now = Math.floor(Date.now() / 1000);
       const room = await match.read();
       if (!room) throw Error("Host pack missing.");
       if (room === "delegated") {
-        if (!er && await routed(match.room) && await routed(match.deck)) er = await privateConnection(session);
+        if (!er && (await Promise.all([routed(match.room), routed(match.deck)])).every(Boolean))
+          er = await privateConnection(session);
         const state = er && await match.read(er);
         if (!state || state === "delegated" || !er) { await delay(900); continue; }
         if (!state.players[1].equals(bot.publicKey) || !state.sessions[1].equals(session.publicKey)) throw Error("House seat changed.");
@@ -67,18 +70,23 @@ async function run() {
           } else if (!room.players[1].equals(SystemProgram.programId)) {
             console.log("Human joined first. Exiting."); return;
           } else {
-            if (await base.getBalance(bot.publicKey) < 30_000_000) throw Error("Bot needs SOL.");
-            const funds = await base.getTokenAccountBalance(getAssociatedTokenAddressSync(USDC_MINT, bot.publicKey));
+            const [balance, funds] = await Promise.all([
+              base.getBalance(bot.publicKey),
+              base.getTokenAccountBalance(getAssociatedTokenAddressSync(USDC_MINT, bot.publicKey)),
+            ]);
+            if (balance < 30_000_000) throw Error("Bot needs SOL.");
             if (BigInt(funds.value.amount) < 5_000_000n) throw Error("Bot needs 5 mock USDC.");
             mkdirSync("keys", { recursive: true });
             writeFileSync(sessionFile, JSON.stringify(Array.from(session.secretKey)), { mode: 0o600 });
             actions++; console.log("Join", await send(base,
               await match.enroll(bot.publicKey, session.publicKey, true, 22_000_000), bot));
+            wait = 0;
           }
         } else if (!room.players[1].equals(bot.publicKey)) {
           console.log("House seat taken. Exiting."); return;
         } else if (room.state === 1 && now < room.deadline.toNumber()) {
           actions++; console.log("Delegate", await match.route(session));
+          wait = 0;
         } else if (room.state === 4) {
           if (!await verify(room)) throw Error("Draw verification failed.");
           const index = [0, 1, 2, 3, 4].find((i) => !(room.paid & (1 << i)));
@@ -98,7 +106,7 @@ async function run() {
       console.warn("Retrying", String(e).replace(/token=[^\s]+/g, "token=hidden").slice(0, 180));
       if (++failures >= 12) throw Error("Repeated Clutch bot errors.");
     }
-    await delay(failures ? 1600 : 550);
+    await delay(failures ? 1600 : wait);
   }
   throw Error("Clutch bot limit reached; match can still settle by timeout.");
 }

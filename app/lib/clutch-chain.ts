@@ -142,7 +142,21 @@ export async function send(
   );
 }
 let attested = 0;
-export async function privateConnection(session: Keypair) {
+// Overlap attestation and authentication with entry confirmation. Only reuse
+// the same session's connection in memory, never its delegation checks.
+let cached: { address: string; until: number; rpc: Promise<Connection> } | undefined;
+export function privateConnection(session: Keypair) {
+  const address = session.publicKey.toBase58();
+  if (cached?.address === address && Date.now() < cached.until) return cached.rpc;
+  const rpc = authenticate(session);
+  cached = { address, until: Date.now() + 60_000, rpc };
+  void rpc.catch(() => {
+    if (cached?.rpc === rpc) cached = undefined;
+  });
+  return rpc;
+}
+
+async function authenticate(session: Keypair) {
   if (Date.now() > attested) {
     await verifyTeeRpcIntegrity(TEE);
     attested = Date.now() + 300000;
