@@ -80,7 +80,7 @@ export default function Providers({ children }: { children: React.ReactNode }) {
     try {
       if (name === "Guest" || (!name && detectWallets().length === 0)) {
         const funding = await fetch("/api/faucet", { cache: "no-store" }).then((response) => response.json());
-        if (!funding.enabled) throw new Error("Guest play is available on the local devnet demo. Connect Phantom or Solflare here.");
+        if (!funding.enabled) throw new Error("Guest funding is temporarily unavailable. Please try again shortly or connect a devnet wallet.");
         const key = guestWallet();
         const response = await fetch("/api/faucet", {
           method: "POST",

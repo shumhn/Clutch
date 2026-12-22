@@ -11,7 +11,7 @@ import BrandMark from "./BrandMark";
 
 export default function Header() {
   const { connection } = useConnection();
-  const { publicKey } = useWallet();
+  const { publicKey, walletName } = useWallet();
   const [usdc, setUsdc] = useState<number | null>(null);
   const [sol, setSol] = useState<number | null>(null);
   const [faucetAvailable, setFaucetAvailable] = useState(false);
@@ -83,12 +83,12 @@ export default function Header() {
   }, [publicKey]);
 
   useEffect(() => {
-    if (!faucetAvailable || !publicKey || sol == null || usdc == null) return;
+    if (!faucetAvailable || walletName !== "Guest wallet" || !publicKey || sol == null || usdc == null) return;
     const address = publicKey.toBase58();
     if ((sol >= 0.05 && usdc >= 5) || autoAttempted.current.has(address)) return;
     autoAttempted.current.add(address);
     void faucet();
-  }, [faucetAvailable, publicKey, sol, usdc, faucet]);
+  }, [faucetAvailable, walletName, publicKey, sol, usdc, faucet]);
 
   return (
     <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#070b12]/80 backdrop-blur-xl">
@@ -139,7 +139,7 @@ export default function Header() {
                 <span className="text-[#64748b]">·</span>
                 <span className="text-[#94a3b8]">{sol == null ? "—" : `${sol.toFixed(2)} SOL`}</span>
               </span>
-              {faucetAvailable && (
+              {faucetAvailable && walletName === "Guest wallet" && (
                 <button
                   onClick={faucet}
                   disabled={faucetBusy}
