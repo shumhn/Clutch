@@ -30,10 +30,14 @@ function local(req: NextRequest) {
   const host = req.headers.get("host")?.split(":")[0];
   return host === "127.0.0.1" || host === "localhost";
 }
+function oneTimeGuestFunding(req: NextRequest) {
+  return (process.env.FAUCET_PUBLIC_ENABLED === "1" && !!process.env.FAUCET_PUBLIC_KEYPAIR) ||
+    (local(req) && !!process.env.FAUCET_PUBLIC_KEYPAIR_PATH);
+}
 function enabled(req: NextRequest) {
   return (local(req) && process.env.FAUCET_LOCAL_ENABLED === "1" &&
     !!(process.env.FAUCET_KEYPAIR_PATH || process.env.FAUCET_KEYPAIR)) ||
-    (process.env.FAUCET_PUBLIC_ENABLED === "1" && !!process.env.FAUCET_PUBLIC_KEYPAIR);
+    oneTimeGuestFunding(req);
 }
 function fail(error: string, status: number) {
   return NextResponse.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
@@ -45,15 +49,18 @@ async function signer() {
   if (!raw) throw Error("Funding key unavailable.");
   return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(raw)));
 }
-function publicSigner() {
-  const raw = process.env.FAUCET_PUBLIC_KEYPAIR;
+async function publicSigner() {
+  const raw = process.env.FAUCET_PUBLIC_KEYPAIR ??
+    (process.env.FAUCET_PUBLIC_KEYPAIR_PATH
+      ? await readFile(process.env.FAUCET_PUBLIC_KEYPAIR_PATH, "utf8")
+      : null);
   if (!raw) throw Error("Guest funding is unavailable.");
   return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(raw)));
 }
 
 /** The finite treasury, rather than a mint authority, funds public guests once. */
 async function fundPublic(owner: PublicKey) {
-  const treasury = publicSigner();
+  const treasury = await publicSigner();
   const connection = new Connection(RPC, "confirmed");
   if ((await connection.getGenesisHash()) !== "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG")
     throw Error("Guest funding requires Solana devnet.");
@@ -123,10 +130,10 @@ async function lock() {
 }
 
 export async function GET(req: NextRequest) {
-  const localOnly = local(req);
+  const oneTime = oneTimeGuestFunding(req);
   return NextResponse.json(
-    { enabled: enabled(req), network: "devnet", sol: localOnly ? 0.06 : 0.5,
-      mockUsdc: localOnly ? 100 : 50, repeatable: localOnly },
+    { enabled: enabled(req), network: "devnet", sol: oneTime ? 0.5 : 0.06,
+      mockUsdc: oneTime ? 50 : 100, repeatable: !oneTime && local(req) },
     { headers: { "Cache-Control": "no-store" } },
   );
 }
@@ -148,7 +155,7 @@ export async function POST(req: NextRequest) {
     return fail("Invalid wallet address.", 400);
   }
 
-  if (!local(req)) {
+  if (oneTimeGuestFunding(req)) {
     try {
       return NextResponse.json(await fundPublic(owner), { headers: { "Cache-Control": "no-store" } });
     } catch (error) {
