@@ -19,6 +19,7 @@ import {
   ShieldCheck,
   Sparkles,
   Trophy,
+  UserPlus,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -45,7 +46,9 @@ import {
 import { ConfettiBurst } from "@/components/holo/ConfettiBurst";
 import { DemoBattle } from "@/components/holo/SimultaneousArena";
 import { RaritySplash } from "@/components/holo/RaritySplash";
-import PairButton from "@/components/PairButton";
+import QuickMatch, { MatchStage } from "@/components/QuickMatch";
+import { SEARCH_MS, type Pairing } from "@/lib/matchmaking";
+import { useRouter } from "next/navigation";
 import "./clutch.css";
 
 const sessionKey = (id: string, wallet: PublicKey) =>
@@ -56,6 +59,29 @@ const message = (error: unknown) =>
   String(error instanceof Error ? error.message : error)
     .replace(/token=[^\s]+/g, "token=hidden")
     .slice(0, 240);
+
+// Navigation and bot startup can overlap once Solana confirms the host entry.
+// A room reload can safely call the idempotent local endpoint again.
+const launches = new Map<string, Promise<void>>();
+function launchHouse(id: string, ticket: string) {
+  const pending = launches.get(id);
+  if (pending) return pending;
+  const request = startHouse(id, ticket).finally(() => launches.delete(id));
+  launches.set(id, request);
+  return request;
+}
+async function startHouse(id: string, ticket: string) {
+  const response = await fetch("/api/clutch-bot", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id, ticket }),
+    signal: AbortSignal.timeout(12_000),
+  });
+  if (!response.ok) {
+    const result = await response.json().catch(() => ({}));
+    throw Error(result.error || "House Bot could not join. Retry or refund your entry.");
+  }
+}
 
 const PREVIEW_SYMBOLS = [
   "AAPLx",
@@ -73,12 +99,13 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
   const who = wallet.publicKey;
   const [id] = useState(initialRoomId);
   const isRoom = !!initialRoomId;
-  const [mode, setMode] = useState<"friend" | "quick">("friend");
+  const [searching, setSearching] = useState(false);
   const [publicHost, setPublicHost] = useState(false);
   const [demoOpen, setDemoOpen] = useState(false);
   const [sfx, setSfx] = useState(true);
-  const [searching, setSearching] = useState(false);
-  const [proposed, setProposed] = useState("");
+  const router = useRouter();
+  const [quickRoom, setQuickRoom] = useState<Pairing | null>(null);
+  const [entryStatus, setEntryStatus] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [state, setState] = useState<State | null>(null);
   const [onBase, setOnBase] = useState(false);
@@ -102,8 +129,11 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
   useEffect(() => {
     const isPublic = !["localhost", "127.0.0.1"].includes(location.hostname);
     setPublicHost(isPublic);
-    if (isPublic) setMode("friend");
   }, []);
+
+  useEffect(() => {
+    if (!who) setSearching(false);
+  }, [who]);
 
   const seat = state && who ? state.players.findIndex((p) => p.equals(who)) : -1;
   const currentAsset =
@@ -187,19 +217,19 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     if (!isRoom && params.get("demo") === "1") setDemoOpen(true);
-    if (params.get("mode") === "quick" &&
-        ["localhost", "127.0.0.1"].includes(location.hostname)) setMode("quick");
+    if (initialRoomId) {
+      const saved = sessionStorage.getItem("quick-room-" + initialRoomId);
+      if (saved) setQuickRoom(JSON.parse(saved));
+    }
     const matchId = params.get("match") || "";
     if (!isRoom && /^[a-f0-9]{32}$/.test(matchId)) {
       location.replace(`/clutch/room/${matchId}`);
       return;
     }
-    const openId = params.get("open") || "";
     if (matchId && !/^[a-f0-9]{32}$/.test(matchId))
       setError("Invalid Clutch link.");
-    if (/^[a-f0-9]{32}$/.test(openId)) setProposed(openId);
     setLoaded(true);
-  }, [isRoom]);
+  }, [isRoom, initialRoomId]);
   useEffect(() => {
     fetch("/api/clutch-bot", { cache: "no-store" })
       .then((response) => response.json())
@@ -217,39 +247,66 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
     action.current = "";
   }, [id, state?.round, state?.phase]);
 
-  async function openOrJoin() {
+  // Only a deliberate Quick match click can join the queue. Restoring a
+  // connected wallet on load must never start a match or submit an entry.
+  async function startQuickMatch() {
+    if (publicHost || isRoom || !loaded || busy || wallet.connecting) return;
+    setDemoOpen(false);
+    setEntryStatus("");
+    setError("");
+    try {
+      if (!who) await wallet.connect("Guest");
+      setSearching(true);
+    } catch (e) {
+      setError(message(e));
+    }
+  }
+
+  function challengeFriend() {
+    setDemoOpen(false);
+    if (publicHost && !who) {
+      setError("Connect a funded devnet wallet to invite a friend.");
+      return;
+    }
+    void openOrJoin();
+  }
+
+  async function openOrJoin(pair?: Pairing) {
     setDemoOpen(false);
     setError("");
     setBusy(true);
     try {
       if (!who) {
         await wallet.connect("Guest");
-        return;
+        return false;
       }
-      if (
-        (await connection.getGenesisHash()) !==
-        "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG"
-      )
+      if (pair) setEntryStatus("Checking your devnet balance…");
+      const [genesis, balance, lamports] = await Promise.all([
+        connection.getGenesisHash(),
+        connection.getTokenAccountBalance(ata(who, USDC_MINT)).catch(() => null),
+        connection.getBalance(who),
+      ]);
+      if (genesis !== "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG")
         throw Error("Switch your wallet to Solana devnet.");
-      const balance = await connection
-        .getTokenAccountBalance(ata(who, USDC_MINT))
-        .catch(() => null);
       if (!balance || BigInt(balance.value.amount) < 5_000_000n)
         throw Error(publicHost
           ? "On-chain matches need a wallet with 5 Clutch mock USDC. Try the wallet-free live demo."
-          : "You need 5 mock USDC. Use Faucet above on the local demo.");
-      if ((await connection.getBalance(who)) < 50_000_000)
+          : "You need 5 mock USDC. Switch to a funded devnet wallet.");
+      if (lamports < 50_000_000)
         throw Error("You need at least 0.05 devnet SOL for rent and a session.");
       const matchId =
         id ||
-        proposed ||
+        pair?.match ||
         hex(Array.from(crypto.getRandomValues(new Uint8Array(16))));
       const match = new Match(connection, matchId);
       const key = Keypair.generate();
+      if (pair || id) void privateConnection(key).catch(() => {});
       localStorage.setItem(
         sessionKey(matchId, who),
         JSON.stringify(Array.from(key.secretKey)),
       );
+      if (pair) setEntryStatus(wallet.walletName === "Guest wallet"
+        ? "Opening your room on Solana devnet…" : "Approve the entry in your wallet to open the room.");
       await walletTx(
         await match.enroll(who, key.publicKey, !!id, 35_000_000),
         id ? "Join" : "Open",
@@ -265,23 +322,36 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
             [matchId, ...saved.filter((x) => x !== matchId)].slice(0, 10),
           ),
         );
-        location.assign(`/clutch/room/${matchId}`);
-        return;
+        if (pair?.bot) {
+          const ticket = sessionStorage.getItem("house-bot-" + matchId);
+          if (ticket) void launchHouse(matchId, ticket).catch(() => {}); // Room retries on failure.
+        }
+        if (pair) setEntryStatus("Entry confirmed. Entering the room…");
+        router.push(`/clutch/room/${matchId}`);
+        return true;
       }
       retry((n) => n + 1);
+      return true;
     } catch (e) {
       setError(message(e));
+      return false;
     } finally {
       setBusy(false);
     }
   }
-  useEffect(() => {
-    if (!loaded || !who || !proposed || action.current === `quick-open-${proposed}`) return;
-    if (!sessionStorage.getItem("quick-open-" + proposed)) return;
-    sessionStorage.removeItem("quick-open-" + proposed);
-    action.current = `quick-open-${proposed}`;
-    void openOrJoin();
-  }, [loaded, who, proposed]);
+  async function enterQuickMatch(pair: Pairing, ticket: string) {
+    sessionStorage.setItem("quick-room-" + pair.match, JSON.stringify(pair));
+    if (pair.bot) sessionStorage.setItem("house-bot-" + pair.match, ticket);
+    if (pair.host) {
+      const opened = await openOrJoin(pair);
+      // A submitted entry may still land after an RPC timeout. Keep its bot seat.
+      return opened || !!localStorage.getItem("clutch-receipts-" + pair.match);
+    }
+    setEntryStatus("Entering your rival’s room…");
+    router.push(`/clutch/room/${pair.match}`);
+    return true;
+  }
+
   async function refund() {
     if (!state || !who) return;
     setBusy(true);
@@ -356,6 +426,8 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
       | Awaited<ReturnType<typeof privateConnection>>
       | undefined;
     let acted = "";
+    let settlement = "";
+    let fallbackAt = 0;
     const match = new Match(connection, id);
     const run = async () => {
       let wait = 900;
@@ -370,14 +442,16 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
         if (base === "delegated") {
           setOnBase(false);
           if (!privateRpc) {
-            setStatus("Verifying MagicBlock private validator…");
-            if (!(await routed(match.room)) || !(await routed(match.deck)))
-              return;
+            setStatus("Securing both packs with MagicBlock…");
             const stored = who && localStorage.getItem(sessionKey(id, who));
             const key = stored
               ? Keypair.fromSecretKey(Uint8Array.from(JSON.parse(stored)))
               : Keypair.generate();
-            privateRpc = await privateConnection(key);
+            const [roomReady, deckReady, rpc] = await Promise.all([
+              routed(match.room), routed(match.deck), privateConnection(key),
+            ]);
+            if (stopped || !roomReady || !deckReady) return;
+            privateRpc = rpc;
             setTee(true);
           }
           const read = await match.read(privateRpc);
@@ -390,6 +464,7 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
         }
         if (stopped) return;
         setState(room);
+        if (room.state < 3) wait = 450;
         const player = who ? room.players.findIndex((p) => p.equals(who)) : -1;
         const key = session(room);
         const late = now() > room.deadline.toNumber();
@@ -409,21 +484,18 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
               ? "Invite expired. Refund your entry."
               : player === 0
                 ? sessionStorage.getItem("house-bot-" + id)
-                  ? "The funded House bot is joining on devnet…"
-                  : "Invite a friend to join this pack."
+                  ? "House Bot is confirming its entry…"
+                  : quickRoom ? "Waiting for your rival to confirm entry…" : "Invite a friend to join this pack."
                 : "Join this pack to play.",
           );
         if (room.state === 0 && player === 0) {
           const ticket = sessionStorage.getItem("house-bot-" + id);
-          if (ticket)
-            fetch("/api/clutch-bot", {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ id, ticket }),
-              signal: AbortSignal.timeout(4500),
-            }).catch(() => {});
+          if (ticket && !late && acted !== "launch-bot") {
+            await launchHouse(id, ticket);
+            acted = "launch-bot";
+          }
         } else if (room.state === 1) {
-          setStatus("Both players funded. Moving the sealed deck to MagicBlock…");
+          setStatus(privateRpc ? "Requesting the MagicBlock shuffle…" : "Both entries confirmed. Securing the deck…");
           if (
             key &&
             !late &&
@@ -431,7 +503,7 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
             !sessionStorage.getItem("house-bot-" + id)
           )
             await doOnce("delegate", () => match.route(key));
-        } else if (room.state === 2) setStatus("Waiting for MagicBlock VRF…");
+        } else if (room.state === 2) setStatus("MagicBlock VRF is shuffling the cards…");
         else if (room.state === 3) {
           if (room.phase === 0)
             setStatus(`Round ${room.round + 1} · both players rip side by side`);
@@ -455,6 +527,16 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
                 ? "VRF verified. Distributing each stock prize…"
                 : "Committing the result to Solana…",
             );
+            // Let the funded bot submit first. Take over if it stops advancing.
+            const progress = (base === "delegated" ? "commit" : "pay") + room.paid;
+            if (progress !== settlement) {
+              settlement = progress;
+              fallbackAt = Date.now() + 5500;
+            }
+            if (room.players[1].toString() === houseAddress && player === 0 && Date.now() < fallbackAt) {
+              setError("");
+              return;
+            }
             if (key && privateRpc && base === "delegated")
               await doOnce("finish", () => match.finish(privateRpc!, key));
             if (base !== "delegated" && key && player >= 0) {
@@ -508,7 +590,7 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
       stopped = true;
       clearTimeout(timer);
     };
-  }, [id, loaded, who, connection, revision]);
+  }, [id, loaded, who, connection, revision, quickRoom, houseAddress]);
 
   const joinable =
     state?.state === 0 && seat < 0 && now() < state.deadline.toNumber();
@@ -525,6 +607,33 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
     state && seat >= 0 && !!(state.choiceReady & (1 << seat));
   const used = !!(state && state.clutchUsed & (1 << mySeat));
   const rivalUsed = !!(state && state.clutchUsed & (1 << rivalSeat));
+
+  if (!isRoom && searching && who && !publicHost) {
+    return <QuickMatch key={who.toString()} player={who.toString()}
+      status={entryStatus} error={error} onMatch={enterQuickMatch}
+      onCancel={() => { setError(""); setSearching(false); }} />;
+  }
+
+  if (quickRoom && who && (!state || state.state < 3) && !error &&
+      !(state && now() >= state.deadline.toNumber())) {
+    return (
+      <MatchStage player={who.toString()} bot={quickRoom.bot} rival={quickRoom.rival}
+        status={status} step={tee && !onBase ? 4 : !state || (state.state === 0 && onBase) ? 2 : 3}
+        warmup={!joinable}>
+        {joinable ? (
+          <button className="button-primary" disabled={busy} onClick={() => void openOrJoin()}>
+            {busy ? "Confirming entry…" : "Join battle"} <ArrowRight size={16} />
+          </button>
+        ) : refundable ? (
+          <button className="button-secondary" disabled={busy} onClick={refund}>
+            Cancel and refund
+          </button>
+        ) : (
+          <Link href="/clutch" className="button-secondary"><ArrowLeft size={15} /> Lobby</Link>
+        )}
+      </MatchStage>
+    );
+  }
 
   return (
     <div className="space-y-16 sm:space-y-20">
@@ -546,22 +655,14 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
       {demoOpen && !isRoom ? (
         <DemoBattle
           onExit={() => setDemoOpen(false)}
-          onStartReal={() => {
-            if (publicHost && !who) {
-              setDemoOpen(false);
-              setError("Connect a funded Solana devnet wallet to start an on-chain battle.");
-              return;
-            }
-            void openOrJoin();
-          }}
+          battleLabel={publicHost ? "Challenge a friend" : "Quick match"}
+          onStartReal={publicHost ? challengeFriend : startQuickMatch}
         />
       ) : !isRoom ? (
-        <section className="grid items-center gap-10 py-6 sm:py-10 lg:grid-cols-[0.94fr_1.06fr] lg:gap-12">
+        <section className="grid grid-cols-1 items-center gap-10 py-6 sm:py-10 lg:grid-cols-[0.94fr_1.06fr] lg:gap-12">
           {/* LEFT: Dual floating foil packs with soft studio spotlights */}
           <div className="fade-up order-2 lg:order-1">
-            <ClutchHeroStage
-              rivalLabel={mode === "quick" ? "House Bot" : "Friend"}
-            />
+            <ClutchHeroStage />
           </div>
 
           {/* RIGHT: Razor-sharp 3-line display headline + controls */}
@@ -571,7 +672,7 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
               <img src="/brand/magicblock-wordmark.svg" alt="MagicBlock" className="h-4 w-auto" />
             </div>
 
-            <h1 className="display mt-5 text-[clamp(24px,3.1vw,40px)] leading-[1.12] text-white">
+            <h1 className="display mt-5 text-[clamp(min(6.5vw,24px),3.1vw,40px)] leading-[1.12] text-white">
               <span className="block whitespace-nowrap">Crack five.</span>
               <span className="mt-1.5 block whitespace-nowrap text-[#22d3ee]">Call Clutch.</span>
               <span className="mt-1.5 block whitespace-nowrap">Take both.</span>
@@ -581,88 +682,47 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
               Two sealed packs open side by side. One secret redraw flips the match.
             </p>
 
-            {/* Mode pill */}
-            <div className="mt-6">
-              <div
-                className="cl-mode-pill"
-                role="tablist"
-                aria-label="Match mode"
-              >
+            <div className="cl-play-actions mt-7">
+              {!publicHost && (
                 <button
                   type="button"
-                  role="tab"
-                  aria-selected={mode === "friend"}
-                  className={mode === "friend" ? "active" : ""}
-                  onClick={() => setMode("friend")}
+                  className="button-primary"
+                  disabled={busy || !loaded || wallet.connecting}
+                  onClick={startQuickMatch}
                 >
-                  Challenge friend
+                  Quick match <ArrowRight size={16} />
                 </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === "quick"}
-                  className={mode === "quick" ? "active" : ""}
-                  disabled={publicHost}
-                  title={publicHost ? "Quick match needs the local House bot and shared queue" : undefined}
-                  onClick={() => setMode("quick")}
-                >
-                  Quick match{publicHost ? " · local" : ""}
-                </button>
-              </div>
-            </div>
-
-            {/* Cyan primary pill + glass demo pill */}
-            <div className="mt-5 flex flex-wrap items-center gap-3">
+              )}
               <button
-                className="button-primary"
-                disabled={
-                  busy ||
-                  !loaded ||
-                  (mode === "quick" && !proposed && !id && !!who)
-                }
-                onClick={publicHost && !who ? () => setDemoOpen(true) : openOrJoin}
+                type="button"
+                className={publicHost ? "button-primary" : "button-secondary"}
+                disabled={busy || wallet.connecting}
+                onClick={() => { setError(""); setDemoOpen(true); }}
               >
-                {busy
-                  ? "Confirming…"
-                  : publicHost && !who
-                    ? "Try live demo"
-                  : !who
-                    ? "Start battle"
-                    : joinable
-                      ? "Join battle"
-                      : mode === "quick" && !proposed
-                        ? "Finding rival…"
-                        : "Open duel"}
-                <ArrowRight size={16} />
+                <Play size={14} className={publicHost ? "fill-current" : "fill-cyan-400 text-cyan-400"} />
+                Try live demo
               </button>
-
-              {mode === "quick" && who && !id && !proposed ? (
-                <PairButton
-                  player={who.toString()}
-                  autoStart
-                  onSearch={setSearching}
-                />
-              ) : !(publicHost && !who) ? (
-                <button
-                  type="button"
-                  onClick={() => setDemoOpen(true)}
-                  className="button-secondary"
-                >
-                  <Play size={14} className="fill-[#22d3ee] text-[#22d3ee]" />
-                  Try live demo
-                </button>
-              ) : null}
             </div>
 
-            <p className="num mt-4 text-[11px] text-[#94a3b8]/80">
-              {mode === "quick"
-                ? searching
-                  ? "Searching for a player first · House bot joins after 2s"
-                  : "Human first, then funded House bot · 5 mock USDC each"
-                : publicHost
-                  ? "Wallet-free demo · funded devnet wallets needed for on-chain friend matches"
-                  : "5 devnet mock USDC entry · 0.035 SOL session funding"}
+            <p className="mt-3 text-sm text-slate-300" role="status">
+              {wallet.connecting ? "Connecting your wallet…"
+                : publicHost ? "Play five rounds without a wallet."
+                : `No player in ${SEARCH_MS / 1000}s? The House Bot steps in.`}
             </p>
+            <button
+              type="button"
+              className="mt-3 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-slate-300 transition-colors hover:text-cyan-300 disabled:opacity-50"
+              disabled={busy || !loaded || wallet.connecting}
+              onClick={challengeFriend}
+            >
+              <UserPlus size={16} />
+              {busy ? "Preparing invite…" : "Challenge a friend"}
+              <ArrowRight size={14} />
+            </button>
+            <p className="num mt-1 text-[11px] leading-relaxed text-slate-400">
+              Devnet entry · 5 mock USDC + 0.035 SOL session funding
+            </p>
+            {error && <p role="alert" className="mt-3 text-sm text-[#ff927a]">{error}</p>}
             {recent.length > 0 && (
               <div className="num mt-4 flex flex-wrap items-center gap-2 text-[11px] text-[#94a3b8]">
                 <span>Resume:</span>
@@ -711,6 +771,8 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
                 ? "Keep or Clutch"
                 : state?.state === 3
                   ? `Round ${state.round + 1}`
+                  : state?.state === 7
+                    ? "Refunded"
                   : state?.state === 5
                     ? totals?.winner === seat && seat >= 0
                       ? "Victory"
@@ -741,14 +803,14 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
 
           {joinable && (
             <div className="mt-6 flex flex-col items-center gap-2">
-              <button className="button-primary" disabled={busy || !loaded} onClick={openOrJoin}>
+              <button className="button-primary" disabled={busy || !loaded} onClick={() => void openOrJoin()}>
                 {busy ? "Confirming entry…" : !who ? "Connect to join" : "Join battle"} <ArrowRight size={16} />
               </button>
               <span className="num text-xs text-[#94a3b8]">5 mock USDC entry · Solana devnet</span>
             </div>
           )}
 
-          {state?.state === 0 && seat === 0 && (
+          {state?.state === 0 && seat === 0 && !quickRoom && (
             <div className="surface mx-auto mt-7 max-w-lg p-5">
               <label
                 htmlFor="invite-url"
@@ -1244,7 +1306,7 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
                 title: "Stake 5 mock USDC each",
                 body: publicHost
                   ? "The live demo needs no wallet. On-chain friend challenges need two funded devnet wallets; Quick match is local-only."
-                  : "Invite a friend via link or hit Quick match. Real players match first; the funded House bot joins after 2s.",
+                  : "Quick match looks for a player for 2 seconds, then pairs you with the House Bot. You can also invite a friend by link.",
                 accent: "text-[#22d3ee]",
               },
               {

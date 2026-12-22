@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 
 /** 3D mouse-tracking foil pack wrapper with glossy diagonal glare. */
-function TiltPack({
+export function TiltPack({
   src,
   alt,
   accent,
@@ -94,7 +94,7 @@ export function ClutchHeroStage({
               src="/clutch-art/clutch-pack-blue.png"
               alt="Your sealed Clutch pack"
               accent="rgba(34, 211, 238, 0.34)"
-              widthClass="w-[144px] sm:w-[196px] lg:w-[208px]"
+              widthClass="w-[min(38vw,144px)] sm:w-[196px] lg:w-[208px]"
             />
           </div>
           <div
@@ -126,7 +126,7 @@ export function ClutchHeroStage({
               src="/clutch-art/clutch-pack-coral.png"
               alt={`${rivalLabel} sealed Clutch pack`}
               accent="rgba(255, 107, 74, 0.34)"
-              widthClass="w-[144px] sm:w-[196px] lg:w-[208px]"
+              widthClass="w-[min(38vw,144px)] sm:w-[196px] lg:w-[208px]"
             />
           </div>
           <div

@@ -21,7 +21,7 @@ export async function reserveHouse(id: string, ticket: string, player: string) {
   const now = Date.now();
   let active = 0;
   for (const [key, value] of queue) {
-    if (now - value.created > 30 * 60_000) {
+    if (now - value.created > (value.started ? 30 : 10) * 60_000) {
       queue.delete(key);
       continue;
     }

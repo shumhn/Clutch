@@ -1,32 +1,21 @@
 /* Original Clutch component styles:
    Arctic Slate #070b12 · Glacier Cyan #22d3ee · Emerald #34d399 · Flame Coral #ff6b4a */
 
-.cl-mode-pill {
-  display: inline-flex;
-  border-radius: 999px;
-  border: 1px solid rgb(255 255 255 / 0.1);
-  background: rgba(14, 21, 32, 0.9);
-  padding: 4px;
+.cl-play-actions {
+  display: flex;
+  gap: 12px;
 }
-.cl-mode-pill button {
-  height: 36px;
-  padding: 0 18px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: #94a3b8;
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color 0.16s ease, color 0.16s ease;
-}
-.cl-mode-pill button:hover {
-  color: #f8fafc;
-}
-.cl-mode-pill button.active {
-  background: #f8fafc;
-  color: #070b12;
+@media (max-width: 390px) {
+  .cl-play-actions {
+    width: 100%;
+    gap: 8px;
+  }
+  .cl-play-actions button {
+    flex: 1;
+    font-size: 14px;
+    padding-inline: 8px;
+    gap: 6px;
+  }
 }
 
 /* Simultaneous side-by-side battle lanes */

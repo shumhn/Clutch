@@ -69,9 +69,11 @@ const createDemoMatch = (): DemoMatch => {
 export function DemoBattle({
   onExit,
   onStartReal,
+  battleLabel,
 }: {
   onExit: () => void;
   onStartReal: () => void;
+  battleLabel: string;
 }) {
   const [match, setMatch] = useState<DemoMatch>(() => createDemoMatch());
   const [sfx, setSfx] = useState(true);
@@ -485,7 +487,7 @@ export function DemoBattle({
               <RotateCcw size={15} /> Play again
             </button>
             <button type="button" onClick={onStartReal} className="button-primary">
-              Start real battle <ArrowRight size={16} />
+              {battleLabel} <ArrowRight size={16} />
             </button>
           </div>
         </div>

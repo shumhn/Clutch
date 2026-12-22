@@ -1,76 +1,104 @@
 import { randomBytes } from "node:crypto";
 import { releaseHouse, reserveHouse } from "@/lib/house-queue";
+import { SEARCH_MS } from "@/lib/matchmaking";
 
-// Short-lived Clutch introductions. No credentials, funds, or outcomes live here.
+// Short-lived local introductions. The first request waits for a rival or the
+// deadline. Only an unmatched ticket can then reserve a funded bot.
 type Entry = {
   player: string;
-  seen: number;
-  created: number;
+  deadline: number;
+  wake?: () => void;
+  rival?: string;
   match?: string;
   host?: boolean;
   bot?: boolean;
+  reservation?: Promise<boolean>;
 };
 const pairState = globalThis as typeof globalThis & { clutchTickets?: Map<string, Entry> };
 const tickets = (pairState.clutchTickets ??= new Map<string, Entry>());
 const validId = (value: unknown): value is string =>
   typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
 
+function leaveQueue(ticket: string, entry: Entry) {
+  if (tickets.get(ticket) !== entry) return;
+  tickets.delete(ticket);
+  entry.wake?.();
+  if (entry.bot && entry.match) releaseHouse(entry.match, ticket);
+}
+
 export async function POST(request: Request) {
   const host = request.headers.get("host")?.split(":")[0];
   if (host !== "localhost" && host !== "127.0.0.1")
-    return Response.json(
-      { error: "Quick match is available in the local funded demo only." },
-      { status: 503, headers: { "Cache-Control": "no-store" } },
-    );
+    return Response.json({ error: "Quick match is available in the local funded demo only." }, { status: 503 });
   if (!request.headers.get("content-type")?.startsWith("application/json"))
     return new Response(null, { status: 415 });
   const raw = await request.text();
   if (raw.length > 512) return new Response(null, { status: 413 });
   try {
-    const { ticket, player, leave } = JSON.parse(raw);
+    const { ticket, player, leave, startedAt } = JSON.parse(raw);
     if (!validId(ticket) || typeof player !== "string" ||
       !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(player)) throw Error();
     const now = Date.now();
     for (const [id, entry] of tickets)
-      if (now - entry.seen > (entry.match ? 60_000 : 6_500)) tickets.delete(id);
+      if (now - entry.deadline > 60_000) tickets.delete(id);
+    let mine = tickets.get(ticket);
+    if (mine && mine.player !== player) throw Error();
     if (leave) {
-      const entry = tickets.get(ticket);
-      if (entry && entry.player !== player) throw Error();
-      if (entry?.bot && entry.match) releaseHouse(entry.match, ticket);
-      tickets.delete(ticket);
+      if (mine) leaveQueue(ticket, mine);
       return Response.json({});
     }
-    let mine = tickets.get(ticket);
     if (!mine) {
       if (tickets.size >= 500) return new Response(null, { status: 503 });
-      mine = { player, seen: now, created: now };
+      // Local browser and server share a clock. Include request / dev compilation
+      // time in the search window, and cap the deadline server-side as well.
+      const start = Number.isSafeInteger(startedAt) ? Math.min(now, startedAt) : now;
+      mine = { player, deadline: Math.max(now, start + SEARCH_MS) };
       tickets.set(ticket, mine);
-    }
-    if (mine.player !== player) throw Error();
-    mine.seen = now;
-    if (!mine.match) {
-      const peer = Array.from(tickets.values()).find(
-        (entry) => !entry.match && entry.player !== player,
+      const peer = mine.deadline > now && Array.from(tickets.values()).find(
+        (entry) => !entry.match && entry.deadline > now && entry.player !== player,
       );
       if (peer) {
         mine.match = peer.match = randomBytes(16).toString("hex");
         peer.host = true;
-      } else if (now - mine.created >= 2_000) {
-        const id = randomBytes(16).toString("hex");
-        if (!await reserveHouse(id, ticket, player).catch(() => false))
-          return Response.json(
-            { error: "House bot is unavailable or needs devnet funds. Try again shortly." },
-            { status: 503, headers: { "Cache-Control": "no-store" } },
-          );
-        mine.match = id;
-        mine.host = true;
-        mine.bot = true;
+        peer.rival = player;
+        mine.rival = peer.player;
+        peer.wake?.();
+      } else {
+        const entry = mine;
+        const cancel = () => leaveQueue(ticket, entry);
+        request.signal.addEventListener("abort", cancel, { once: true });
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, entry.deadline - now);
+          entry.wake = () => { clearTimeout(timer); resolve(); };
+        });
+        request.signal.removeEventListener("abort", cancel);
+        delete entry.wake;
+        if (tickets.get(ticket) !== mine) return Response.json({ cancelled: true });
+        if (!mine.match) mine.deadline = Date.now();
+      }
+    } else if (!mine.match && now >= mine.deadline) {
+      mine.match = randomBytes(16).toString("hex");
+      mine.host = mine.bot = true;
+      mine.reservation = reserveHouse(mine.match, ticket, player).catch(() => false);
+    }
+    if (mine.reservation) {
+      const reserved = await mine.reservation;
+      if (tickets.get(ticket) !== mine) {
+        releaseHouse(mine.match!, ticket);
+        return Response.json({ cancelled: true });
+      }
+      if (!reserved) {
+        leaveQueue(ticket, mine);
+        return Response.json(
+          { error: "House bot is unavailable or needs devnet funds. Try again shortly." },
+          { status: 503 },
+        );
       }
     }
-    return Response.json(
-      { match: mine.match, host: !!mine.host, bot: !!mine.bot },
-      { headers: { "Cache-Control": "no-store" } },
-    );
+    return Response.json({
+      match: mine.match, host: !!mine.host, bot: !!mine.bot, rival: mine.rival,
+      fallback: !mine.match && Date.now() >= mine.deadline,
+    });
   } catch {
     return new Response(null, { status: 400 });
   }
