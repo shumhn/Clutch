@@ -1,5 +1,3 @@
-import { PublicKey, Transaction } from "@solana/web3.js";
-
 /** Injected browser wallets (Phantom, Solflare) — no adapter dependency. */
 export interface InjectedWallet {
   name: string;
@@ -11,12 +9,14 @@ export function detectWallets(): InjectedWallet[] {
   if (typeof window === "undefined") return [];
   const w = window as any;
   const out: InjectedWallet[] = [];
-  if (w.solana?.isPhantom)
-    out.push({ name: "Phantom", icon: "👻", provider: w.solana });
-  if (w.solflare?.isSolflare)
-    out.push({ name: "Solflare", icon: "🔆", provider: w.solflare });
+  const phantom = w.phantom?.solana ?? (w.solana?.isPhantom ? w.solana : null);
+  const solflare = w.solflare ?? (w.solana?.isSolflare ? w.solana : null);
+  if (phantom?.connect)
+    out.push({ name: "Phantom", icon: "/wallets/phantom.svg", provider: phantom });
+  if (solflare?.connect)
+    out.push({ name: "Solflare", icon: "/wallets/solflare.svg", provider: solflare });
   // Generic fallback if neither flag matched but something is injected
   if (out.length === 0 && w.solana?.connect)
-    out.push({ name: "Wallet", icon: "👛", provider: w.solana });
+    out.push({ name: "Wallet", provider: w.solana });
   return out;
 }

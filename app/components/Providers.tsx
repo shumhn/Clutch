@@ -10,6 +10,7 @@ import {
 } from "react";
 import {
   Connection,
+  Keypair,
   PublicKey,
   SendTransactionError,
   Transaction,
@@ -20,6 +21,22 @@ import { detectWallets, InjectedWallet } from "@/lib/wallet";
 
 /** One shared base-layer (devnet) connection. */
 export const baseConnection = new Connection(BASE_RPC, "confirmed");
+const GUEST_KEY = "clutch.guest.devnet.v1";
+const WALLET_CHOICE = "clutch.wallet.choice.v1";
+
+function guestWallet() {
+  const saved = localStorage.getItem(GUEST_KEY);
+  if (saved) {
+    try {
+      return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(saved)));
+    } catch {
+      throw new Error("This browser's guest wallet could not be restored. Do not clear its data if you need to recover the devnet wallet.");
+    }
+  }
+  const key = Keypair.generate();
+  localStorage.setItem(GUEST_KEY, JSON.stringify(Array.from(key.secretKey)));
+  return key;
+}
 
 export interface WalletCtxValue {
   publicKey: PublicKey | null;
@@ -56,37 +73,62 @@ export default function Providers({ children }: { children: React.ReactNode }) {
   const [walletName, setWalletName] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [injected, setInjected] = useState<InjectedWallet | null>(null);
+  const [guest, setGuest] = useState<Keypair | null>(null);
 
   const connect = useCallback(async (name?: string) => {
-    const wallets = detectWallets();
-    if (wallets.length === 0) {
-      throw new Error(
-        "No wallet detected. Open Clutch in a browser with Phantom or Solflare installed.",
-      );
-    }
-    const chosen = name
-      ? (wallets.find((w) => w.name === name) ?? wallets[0])
-      : wallets[0];
     setConnecting(true);
     try {
+      if (name === "Guest" || (!name && detectWallets().length === 0)) {
+        const funding = await fetch("/api/faucet", { cache: "no-store" }).then((response) => response.json());
+        if (!funding.enabled) throw new Error("Guest play is available on the local devnet demo. Connect Phantom or Solflare here.");
+        const key = guestWallet();
+        const response = await fetch("/api/faucet", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ address: key.publicKey.toBase58() }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error ?? "Guest funds could not be added. Try again.");
+        setInjected(null);
+        setGuest(key);
+        setPublicKey(key.publicKey);
+        setWalletName("Guest wallet");
+        localStorage.setItem(WALLET_CHOICE, "Guest");
+        return;
+      }
+      const wallets = detectWallets();
+      const chosen = name
+        ? wallets.find((w) => w.name === name)
+        : wallets[0];
+      if (!chosen) {
+        throw new Error(
+          "Wallet extension not detected. Use Play instantly or install Phantom or Solflare.",
+        );
+      }
       const res = await chosen.provider.connect();
       const pk: PublicKey = res?.publicKey ?? chosen.provider.publicKey;
       setInjected(chosen);
+      setGuest(null);
       setPublicKey(pk);
       setWalletName(chosen.name);
+      localStorage.setItem(WALLET_CHOICE, chosen.name);
 
       chosen.provider.on?.("accountChanged", (pk: PublicKey | null) => {
+        if (localStorage.getItem(WALLET_CHOICE) !== chosen.name) return;
         if (pk) setPublicKey(pk);
         else {
           setPublicKey(null);
           setWalletName(null);
           setInjected(null);
+          localStorage.removeItem(WALLET_CHOICE);
         }
       });
       chosen.provider.on?.("disconnect", () => {
+        if (localStorage.getItem(WALLET_CHOICE) !== chosen.name) return;
         setPublicKey(null);
         setWalletName(null);
         setInjected(null);
+        localStorage.removeItem(WALLET_CHOICE);
       });
     } finally {
       setConnecting(false);
@@ -100,11 +142,24 @@ export default function Providers({ children }: { children: React.ReactNode }) {
     setPublicKey(null);
     setWalletName(null);
     setInjected(null);
+    setGuest(null);
+    localStorage.removeItem(WALLET_CHOICE);
   }, [injected]);
 
-  // Eager reconnect if the wallet already trusts us.
+  // Restore the chosen devnet guest or a previously trusted extension.
   useEffect(() => {
-    const w = detectWallets()[0];
+    const preferred = localStorage.getItem(WALLET_CHOICE);
+    if (preferred === "Guest") {
+      try {
+        const key = guestWallet();
+        setGuest(key);
+        setPublicKey(key.publicKey);
+        setWalletName("Guest wallet");
+      } catch { /* The guest key is never replaced silently. */ }
+      return;
+    }
+    const wallets = detectWallets();
+    const w = wallets.find((wallet) => wallet.name === preferred) ?? wallets[0];
     w?.provider
       ?.connect?.({ onlyIfTrusted: true })
       .then((res: any) => {
@@ -126,13 +181,14 @@ export default function Providers({ children }: { children: React.ReactNode }) {
       connect,
       disconnect,
       sendTransaction: async (tx, connection = baseConnection, onStage) => {
-        if (!injected || !publicKey) throw new Error("wallet not connected");
+        if ((!injected && !guest) || !publicKey) throw new Error("wallet not connected");
         const { context, value: { blockhash, lastValidBlockHeight } } =
           await connection.getLatestBlockhashAndContext("confirmed");
         tx.recentBlockhash = blockhash;
         tx.feePayer = publicKey;
         onStage?.("wallet");
-        const signed = await injected.provider.signTransaction(tx);
+        const signed = guest ? tx : await injected!.provider.signTransaction(tx);
+        if (guest) signed.partialSign(guest);
         onStage?.("submitting");
         try {
           const raw = signed.serialize();
@@ -191,15 +247,17 @@ export default function Providers({ children }: { children: React.ReactNode }) {
         }
       },
       signTransaction: async (tx) => {
+        if (guest) { tx.partialSign(guest); return tx; }
         if (!injected) throw new Error("wallet not connected");
         return injected.provider.signTransaction(tx);
       },
       signAllTransactions: async (txs) => {
+        if (guest) return txs.map((tx) => { tx.partialSign(guest); return tx; });
         if (!injected) throw new Error("wallet not connected");
         return injected.provider.signAllTransactions(txs);
       },
     }),
-    [publicKey, walletName, connecting, connect, disconnect, injected],
+    [publicKey, walletName, connecting, connect, disconnect, injected, guest],
   );
 
   return (
