@@ -47,7 +47,7 @@ After a settled match or refund, open the transaction history in the room. Switc
 
 ## Devnet proof
 
-The [deployed Clutch program](https://explorer.solana.com/address/6Vh65V7jZCvUj847zw7dLGFKexqbPzkfKCuMAwVBgaDL?cluster=devnet) has completed a [human-vs-human match](https://explorer.solana.com/address/A8oaDvS97E5iTtr1vUPYUu9q5qWC4Vpyw69PQcTC5SkE?cluster=devnet) and a [human-vs-House-bot match](https://explorer.solana.com/address/8LxeuL4eC7G271JABToWeGuGw7i1YACjpcVXz4wQsWQZ?cluster=devnet). See [devnet evidence](docs/CLUTCH_DEVNET_EVIDENCE.md) for transaction links, verification scope, and limitations. The [pitch deck](pitch-deck/clutch-pitch.html) includes clickable delegation and payout receipts.
+The [deployed Clutch program](https://explorer.solana.com/address/6Vh65V7jZCvUj847zw7dLGFKexqbPzkfKCuMAwVBgaDL?cluster=devnet) has completed a [human-vs-human match](https://explorer.solana.com/address/A8oaDvS97E5iTtr1vUPYUu9q5qWC4Vpyw69PQcTC5SkE?cluster=devnet) and a [human-vs-House-bot match](https://explorer.solana.com/address/8LxeuL4eC7G271JABToWeGuGw7i1YACjpcVXz4wQsWQZ?cluster=devnet). See [devnet evidence](docs/CLUTCH_DEVNET_EVIDENCE.md) for transaction links, verification scope, and limitations.
 
 ## Run locally
 
@@ -97,6 +97,5 @@ The existing Vercel project uses **Root Directory `app`**, **Node.js 22.x**, **I
 | [`app/app/clutch/room/[id]/page.tsx`](app/app/clutch/room/%5Bid%5D/page.tsx) | Shareable battle room |
 | [`app/lib/house-queue.ts`](app/lib/house-queue.ts) | Local House reservation |
 | [`app/lib/clutch-assets.json`](app/lib/clutch-assets.json) | Fixed token mints and CoinGecko IDs |
-| [`pitch-deck/`](pitch-deck/README.md) | Self-contained 80-second HTML pitch |
 
 Clutch is the only game in this repository. Earlier game routes and source were removed; their old devnet programs may still exist independently of this codebase.
