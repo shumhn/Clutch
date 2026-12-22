@@ -1,6 +1,16 @@
 # Clutch
 
-**Crack five. Call Clutch. Take both.** Clutch is a one-on-one, five-round stock-themed pack battle on Solana devnet. Two players each open a five-card pack. Once per match, each may discard a revealed card for a hidden replacement. The higher final score wins the mock stock-token rewards from both packs; on a tie, each keeps their own pack.
+**Crack five. Call Clutch. Take both.**
+
+You're down 4–5 in the final round. Your last card is a 1×. You can keep it and lose, or call Clutch and trade it for a hidden card. A 5× replacement flips the score to **8–5**. A 0× puts you further behind. You've got one Clutch for the entire match.
+
+<p align="center">
+  <img src="app/public/clutch-art/clutch-pack-blue.png" alt="Blue Clutch card pack" width="150" />
+  &nbsp;&nbsp; <strong>VS</strong> &nbsp;&nbsp;
+  <img src="app/public/clutch-art/clutch-pack-coral.png" alt="Coral Clutch card pack" width="150" />
+</p>
+
+Clutch is a head-to-head, five-round stock-themed card battle on Solana devnet. Play a friend or the House Bot, reveal cards together, and decide when to spend your redraw. The higher final score wins the mock stock-token rewards from both packs. A tie gives each player their own pack.
 
 Clutch is a **devnet demo**. Its mock USDC and mock stock tokens are test assets, not money, shares, or redeemable claims. CoinGecko quotes provide market context; they never choose cards, scores, or payouts.
 
@@ -32,18 +42,29 @@ flowchart LR
 
 The private deck uses a MagicBlock TEE validator and private permission. The public match initially holds a seed commitment, not every future draw. The client authenticates the delegated validator, and the base-chain program independently replays the committed seed before payout. **TEE execution is a trust assumption**; public replay alone does not prove every private instruction. The deployed program is upgradeable and has not had a third-party audit.
 
-## How MagicBlock is used
+## Why MagicBlock?
 
-The [Rust program](programs/clutch/Cargo.toml) and [web client](app/package.json) use version 0.18.2 of their respective MagicBlock rollup SDKs. Solana handles entry escrow and final payouts. MagicBlock runs the five rounds.
+The heart of Clutch is a decision made **before** you see the replacement. MagicBlock gives the game a verifiable shuffle and a private place to play out the five rounds.
 
-| Feature | Where in code | What it does |
-| --- | --- | --- |
-| **Private Ephemeral Rollup (Delegation)** | `route` ([`lib.rs:259-274`](programs/clutch/src/lib.rs#L259-L274)) | After both players fund 5 mock USDC, `delegate_room` and `delegate_deck` move `MatchRoom` and `Deck` to MagicBlock's devnet TEE validator (`MTEWGuqxUpYZGFJQcp8tLN7x5v9BSeoFHYWQQ3n3xzo`) so all 5 rounds run off the base layer with session keys. |
-| **Private Permissions (TEE Secrecy)** | `shuffle` ([`lib.rs:276-295`](programs/clutch/src/lib.rs#L276-L295)), [`clutch-chain.ts:159-171`](app/lib/clutch-chain.ts#L159-L171) | `CreateEphemeralPermissionCpi` locks `Deck` with `is_private: true, members: []` so unrevealed draws and opponent Clutch choices stay hidden. The client checks `verifyTeeRpcIntegrity` and authenticates via `getAuthToken` against `https://devnet-tee.magicblock.app`. |
-| **Verifiable Randomness (VRF)** | `shuffle` → `dealt` ([`lib.rs:298-331`](programs/clutch/src/lib.rs#L298-L331)) | `create_request_randomness_ix_const` + `invoke_signed_vrf` request one seed from MagicBlock's ephemeral VRF queue. The `dealt` callback keeps the seed inside private `Deck` and writes only its SHA-256 `commitment` to `MatchRoom`. One seed deterministically produces the 5 stock positions, 10 base cards, and 10 replacement cards. |
-| **Commit & Undelegate** | `finish` ([`lib.rs:399-434`](programs/clutch/src/lib.rs#L399-L434)) → `distribute` ([`lib.rs:436-440`](programs/clutch/src/lib.rs#L436-L440)) | After round 5, `CloseEphemeralPermissionCpi` closes the permission, clears the private deck, reveals the seed on `MatchRoom`, and calls `MagicIntentBundleBuilder::commit_and_undelegate`. Base-layer Solana independently verifies the commitment and Clutch choices before paying each mock stock-token prize. |
+| Component | Role in Clutch |
+| --- | --- |
+| **MagicBlock VRF** | Requests one verifiable random seed per match. The program derives the stock order, ten base cards and ten backups from it. |
+| **MagicBlock PER** | Private Ephemeral Rollups run the round instructions on the TEE validator. Private permissions keep the deck and pending Clutch choices hidden during play. |
+| **Solana devnet** | Holds entry escrow and settles rewards. After the result is committed, the program recomputes the draws and checks the score before paying mock tokens. |
 
-After a settled match or refund, open the transaction history in the room. Switch between Solana and MagicBlock to inspect signatures. The UI distinguishes confirmed transactions, failed attempts and locally saved receipts that could not be verified.
+PER builds on MagicBlock's Ephemeral Rollup execution. Clutch uses the private validator and permission system for its deck. TEE execution remains a trust assumption. See [MagicBlock's PER guide](https://docs.magicblock.gg/pages/private-ephemeral-rollups-pers/how-to-guide/quickstart) and [devnet evidence](docs/CLUTCH_DEVNET_EVIDENCE.md) for the verification scope.
+
+### On-chain proof
+
+| Evidence | Explorer |
+| --- | --- |
+| Clutch program ID | [6Vh65V7jZCvUj847zw7dLGFKexqbPzkfKCuMAwVBgaDL](https://explorer.solana.com/address/6Vh65V7jZCvUj847zw7dLGFKexqbPzkfKCuMAwVBgaDL?cluster=devnet) |
+| Human vs. House Bot match | [Match account](https://explorer.solana.com/address/8LxeuL4eC7G271JABToWeGuGw7i1YACjpcVXz4wQsWQZ?cluster=devnet) |
+| MagicBlock result commit | [Commit transaction](https://explorer.solana.com/tx/HMEew7sFq7xXRA3jSfvQdHPB6C5v1Bs5rezq1KLaGRKMvg21erTw6rL6Uh3U8t88Ef153GnfUCsaqeR7xRxcr3E?cluster=devnet) |
+| Final mock-token payout | [Payout transaction](https://explorer.solana.com/tx/2ZonPfaPGddZsp64qaTar95FRY8omWRMTKjnhEcZuCqtaGnz1izFv4tGzRbctu8XA15qv9cLu3CYn1iLVyUYtnbw?cluster=devnet) |
+| Private rollup | [MagicBlock TEE devnet RPC](https://devnet-tee.magicblock.app) · [Private rollup docs](https://docs.magicblock.gg/pages/private-ephemeral-rollups-pers/how-to-guide/quickstart) |
+
+For private rollup receipts, open the match's transaction history and select **MagicBlock**. The private RPC requires authentication. The public Solana links above show base-layer evidence.
 
 ## Devnet proof
 
@@ -86,6 +107,12 @@ npm run test:program
 ## Deploy on Vercel
 
 The existing Vercel project uses **Root Directory `app`**, **Node.js 22.x**, **Install Command `npm ci`**, and **Build Command `npm run build`**. Set `COINGECKO_API_KEY` as a server-side project variable to display reference quotes. Set `NEXT_PUBLIC_QUICK_MATCH_BACKEND` in the Vercel project to the URL of the Render service. Vercel forwards the two Quick match API routes to Render, where the existing bot process runs with a server-only devnet key. Wallets and guest funding remain on the Vercel origin. Render Free can take about a minute to wake after idle time.
+
+### Keep Render warm with Cloudflare Cron
+
+The [scheduled Worker](workers/render-warmup/wrangler.jsonc) sends a read-only request to the House Bot status endpoint on Render every 12 minutes, leaving three minutes before Render's idle timeout. Deploy the standalone Worker with `npx wrangler deploy --config workers/render-warmup/wrangler.jsonc`.
+
+Running continuously uses up to 744 of the 750 monthly Free instance hours shared by all services in a Render workspace. Check the [Render Free limits](https://render.com/docs/free#monthly-usage-limits) before enabling it around the clock in a shared workspace. To pause the schedule, set `crons` to `[]` and redeploy the Worker.
 
 ## Repository map
 
