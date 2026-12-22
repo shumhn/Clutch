@@ -1,0 +1,32 @@
+# Single always-on Node.js service for Clutch + Quick Play + House bot.
+# Deploy via Render Blueprint after pushing to main, then add the secret
+# keypair JSON arrays (sync: false) directly in the Render dashboard.
+services:
+  - type: web
+    name: clutch
+    runtime: node
+    repo: https://github.com/shumhn/Clutch
+    branch: main
+    plan: free # Upgrade to starter for an always-on instance (no sleep / cold start).
+    buildCommand: npm ci --include=dev && npm --prefix app ci --include=dev && npm --prefix app run build
+    startCommand: npm --prefix app run start -- -H 0.0.0.0 -p $PORT
+    healthCheckPath: /clutch
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NEXT_PUBLIC_BASE_RPC
+        value: https://rpc.magicblock.app/devnet
+      - key: BASE_RPC
+        value: https://rpc.magicblock.app/devnet
+      - key: PUBLIC_QUICK_MATCH
+        value: "1"
+      - key: HOUSE_BOT_ENABLED
+        value: "1"
+      - key: HOUSE_BOT_KEYPAIR
+        sync: false
+      - key: FAUCET_PUBLIC_ENABLED
+        value: "1"
+      - key: FAUCET_PUBLIC_KEYPAIR
+        sync: false
+      - key: COINGECKO_API_KEY
+        sync: false

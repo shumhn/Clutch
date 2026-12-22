@@ -1,32 +1,33 @@
 import { spawn } from "node:child_process";
-import { closeSync, mkdirSync, openSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Connection, PublicKey } from "@solana/web3.js";
 import { Match } from "@/lib/clutch-chain";
-import { houseAddress, houseSeat } from "@/lib/house-queue";
+import {
+  houseAddress, houseBotConfigured, houseSeat, quickMatchAllowed, sameOrigin,
+} from "@/lib/house-queue";
 
 export const runtime = "nodejs";
-const available = (request: Request) => {
-  const host = request.headers.get("host")?.split(":")[0];
-  return (host === "127.0.0.1" || host === "localhost") &&
-    process.env.HOUSE_BOT_ENABLED === "1" && !!process.env.HOUSE_BOT_KEYPAIR_PATH;
-};
+const available = (request: Request) =>
+  quickMatchAllowed(request) && houseBotConfigured();
 export async function GET(request: Request) {
   try {
+    const quickMatch = quickMatchAllowed(request);
     const enabled = available(request);
     const addr = enabled ? houseAddress()?.toString() ?? null : null;
     return Response.json({
       enabled: enabled && !!addr,
+      quickMatch,
       address: addr,
     }, { headers: { "Cache-Control": "no-store" } });
   } catch {
-    return Response.json({ enabled: false, address: null }, { headers: { "Cache-Control": "no-store" } });
+    return Response.json({ enabled: false, quickMatch: false, address: null }, { headers: { "Cache-Control": "no-store" } });
   }
 }
 export async function POST(request: Request) {
   if (!available(request)) return Response.json({ error: "House bot unavailable." }, { status: 503 });
-  const host = request.headers.get("host");
-  if (!host || !["http://" + host, "https://" + host].includes(request.headers.get("origin") ?? ""))
+  if (!sameOrigin(request))
     return Response.json({ error: "Same-origin request required." }, { status: 403 });
   if (!request.headers.get("content-type")?.startsWith("application/json"))
     return new Response(null, { status: 415 });
@@ -60,15 +61,29 @@ export async function POST(request: Request) {
       }
     }
     const root = join(process.cwd(), "..");
-    const logs = join(root, "artifacts");
-    mkdirSync(logs, { recursive: true });
+    const rootTsx = join(root, "node_modules", "tsx", "dist", "cli.mjs");
+    const localTsx = join(process.cwd(), "node_modules", "tsx", "dist", "cli.mjs");
+    const tsxCli = existsSync(rootTsx) ? rootTsx : localTsx;
+    if (!existsSync(tsxCli)) throw Error("House bot runner (tsx) is missing.");
+    let logs = join(root, "artifacts");
+    try {
+      mkdirSync(logs, { recursive: true });
+    } catch {
+      logs = join(tmpdir(), "clutch-logs");
+      mkdirSync(logs, { recursive: true });
+    }
     const fd = openSync(join(logs, "clutch-bot-" + id + ".log"), "a", 0o600);
     const child = spawn(process.execPath, [
-      join(root, "node_modules", "tsx", "dist", "cli.mjs"),
+      tsxCli,
       join(process.cwd(), "scripts", "clutch-bot.ts"),
       id,
       request.headers.get("origin")!,
-    ], { cwd: root, env: process.env, detached: true, stdio: ["ignore", fd, fd] });
+    ], {
+      cwd: existsSync(rootTsx) ? root : process.cwd(),
+      env: process.env,
+      detached: true,
+      stdio: ["ignore", fd, fd],
+    });
     closeSync(fd);
     if (!child.pid) throw Error("Could not launch house bot.");
     child.unref();

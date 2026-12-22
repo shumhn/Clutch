@@ -8,16 +8,46 @@ const globalQueue = globalThis as typeof globalThis & {
   houseQueue?: Map<string, Seat>;
 };
 const queue = (globalQueue.houseQueue ??= new Map<string, Seat>());
+export const isLocalHost = (request: Request) => {
+  const host = request.headers.get("host")?.split(":")[0]?.toLowerCase();
+  return host === "localhost" || host === "127.0.0.1";
+};
+export const quickMatchAllowed = (request: Request) =>
+  isLocalHost(request) || process.env.PUBLIC_QUICK_MATCH === "1";
+export const sameOrigin = (request: Request) => {
+  const origin = request.headers.get("origin");
+  if (!origin) return false;
+  const hosts = new Set(
+    [request.headers.get("host"), request.headers.get("x-forwarded-host")]
+      .flatMap((value) => (value ? value.split(",") : []))
+      .map((value) => value.trim())
+      .filter(Boolean),
+  );
+  for (const host of hosts) {
+    if (origin === "http://" + host || origin === "https://" + host) return true;
+  }
+  return false;
+};
+export const houseBotConfigured = () =>
+  process.env.HOUSE_BOT_ENABLED === "1" &&
+  Boolean(process.env.HOUSE_BOT_KEYPAIR || process.env.HOUSE_BOT_KEYPAIR_PATH);
+const loadHouseKeypair = () => {
+  const raw = process.env.HOUSE_BOT_KEYPAIR ??
+    (process.env.HOUSE_BOT_KEYPAIR_PATH
+      ? readFileSync(process.env.HOUSE_BOT_KEYPAIR_PATH, "utf8")
+      : null);
+  if (!raw) return null;
+  return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(raw)));
+};
 export const houseAddress = () => {
-  const path = process.env.HOUSE_BOT_KEYPAIR_PATH;
-  if (!path) return null;
-  return Keypair.fromSecretKey(
-    Uint8Array.from(JSON.parse(readFileSync(path, "utf8"))),
-  ).publicKey;
+  try {
+    return loadHouseKeypair()?.publicKey ?? null;
+  } catch {
+    return null;
+  }
 };
 export async function reserveHouse(id: string, ticket: string, player: string) {
-  if (process.env.HOUSE_BOT_ENABLED !== "1" || !process.env.HOUSE_BOT_KEYPAIR_PATH)
-    return false;
+  if (!houseBotConfigured()) return false;
   const now = Date.now();
   let active = 0;
   for (const [key, value] of queue) {

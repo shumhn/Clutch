@@ -102,6 +102,8 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
   const isRoom = !!initialRoomId;
   const [searching, setSearching] = useState(false);
   const [publicHost, setPublicHost] = useState(false);
+  const [quickMatchAvailable, setQuickMatchAvailable] = useState(false);
+  const hideQuickMatch = publicHost && !quickMatchAvailable;
   const [demoOpen, setDemoOpen] = useState(false);
   const [sfx, setSfx] = useState(true);
   const router = useRouter();
@@ -234,7 +236,10 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
   useEffect(() => {
     fetch("/api/clutch-bot", { cache: "no-store" })
       .then((response) => response.json())
-      .then((data) => setHouseAddress(data.address || ""))
+      .then((data) => {
+        setHouseAddress(data.address || "");
+        setQuickMatchAvailable(Boolean(data.quickMatch && data.enabled));
+      })
       .catch(() => {});
   }, []);
   useEffect(() => {
@@ -251,7 +256,7 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
   // Only a deliberate Quick match click can join the queue. Restoring a
   // connected wallet on load must never start a match or submit an entry.
   async function startQuickMatch() {
-    if (publicHost || isRoom || !loaded || busy || wallet.connecting) return;
+    if (hideQuickMatch || isRoom || !loaded || busy || wallet.connecting) return;
     setDemoOpen(false);
     setEntryStatus("");
     setError("");
@@ -609,7 +614,7 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
   const used = !!(state && state.clutchUsed & (1 << mySeat));
   const rivalUsed = !!(state && state.clutchUsed & (1 << rivalSeat));
 
-  if (!isRoom && searching && who && !publicHost) {
+  if (!isRoom && searching && who && !hideQuickMatch) {
     return <QuickMatch key={who.toString()} player={who.toString()}
       status={entryStatus} error={error} onMatch={enterQuickMatch}
       onCancel={() => { setError(""); setSearching(false); }} />;
@@ -656,8 +661,8 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
       {demoOpen && !isRoom ? (
         <DemoBattle
           onExit={() => setDemoOpen(false)}
-          battleLabel={publicHost ? "Challenge a friend" : "Quick match"}
-          onStartReal={publicHost ? challengeFriend : startQuickMatch}
+          battleLabel={hideQuickMatch ? "Challenge a friend" : "Quick match"}
+          onStartReal={hideQuickMatch ? challengeFriend : startQuickMatch}
         />
       ) : !isRoom ? (
         <section className="grid grid-cols-1 items-center gap-10 py-6 sm:py-10 lg:grid-cols-[0.94fr_1.06fr] lg:gap-12">
@@ -684,7 +689,7 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
             </p>
 
             <div className="cl-play-actions mt-7">
-              {!publicHost && (
+              {!hideQuickMatch && (
                 <button
                   type="button"
                   className="button-primary"
@@ -696,18 +701,18 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
               )}
               <button
                 type="button"
-                className={publicHost ? "button-primary" : "button-secondary"}
+                className={hideQuickMatch ? "button-primary" : "button-secondary"}
                 disabled={busy || wallet.connecting}
                 onClick={() => { setError(""); setDemoOpen(true); }}
               >
-                <Play size={14} className={publicHost ? "fill-current" : "fill-cyan-400 text-cyan-400"} />
+                <Play size={14} className={hideQuickMatch ? "fill-current" : "fill-cyan-400 text-cyan-400"} />
                 Try live demo
               </button>
             </div>
 
             <p className="mt-3 text-sm text-slate-300" role="status">
               {wallet.connecting ? "Connecting your wallet…"
-                : publicHost ? "Play five rounds without a wallet."
+                : hideQuickMatch ? "Play five rounds without a wallet."
                 : `No player in ${SEARCH_MS / 1000}s? The House Bot steps in.`}
             </p>
             <button
@@ -1308,8 +1313,8 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
               {
                 n: "01",
                 title: "Stake 5 mock USDC each",
-                body: publicHost
-                  ? "The live demo needs no wallet. On-chain friend challenges need two funded devnet wallets; Quick match is local-only."
+                body: hideQuickMatch
+                  ? "The live demo needs no wallet. On-chain friend challenges need two funded devnet wallets; Quick match is unavailable on this deployment."
                   : "Quick match looks for a player for 2 seconds, then pairs you with the House Bot. You can also invite a friend by link.",
                 accent: "text-[#22d3ee]",
               },

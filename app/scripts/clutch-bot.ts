@@ -1,5 +1,6 @@
 /** Funded devnet rival. It follows the same five-round rules as a human. */
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Connection, Keypair, SystemProgram, Transaction } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
@@ -8,12 +9,27 @@ import { delay, Match, privateConnection, routed, send, verify } from "../lib/cl
 
 const id = process.argv[2] ?? "";
 const origin = process.argv[3] ?? "";
-const path = process.env.HOUSE_BOT_KEYPAIR_PATH;
-const sessionFile = join("keys", "clutch-bot-session-" + id + ".json");
+const sessionDir = process.env.HOUSE_BOT_SESSION_DIR ??
+  (process.env.PUBLIC_QUICK_MATCH === "1" ? tmpdir() : "keys");
+const sessionFile = join(sessionDir, "clutch-bot-session-" + id + ".json");
+function validOrigin(value: string) {
+  try {
+    const parsed = new URL(value);
+    const isLocal = parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost";
+    if (isLocal) return parsed.protocol === "http:" || parsed.protocol === "https:";
+    return process.env.PUBLIC_QUICK_MATCH === "1" && parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
 async function run() {
-  if (!/^[a-f0-9]{32}$/.test(id) || !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin) || !path)
-    throw Error("Invalid local Clutch match.");
-  const bot = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(path, "utf8"))));
+  const rawSecret = process.env.HOUSE_BOT_KEYPAIR ??
+    (process.env.HOUSE_BOT_KEYPAIR_PATH
+      ? readFileSync(process.env.HOUSE_BOT_KEYPAIR_PATH, "utf8")
+      : null);
+  if (!/^[a-f0-9]{32}$/.test(id) || !validOrigin(origin) || !rawSecret)
+    throw Error("Invalid Clutch match configuration.");
+  const bot = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(rawSecret)));
   const base = new Connection(process.env.BASE_RPC ?? "https://rpc.magicblock.app/devnet", "confirmed");
   if (await base.getGenesisHash() !== "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG") throw Error("Expected devnet.");
   const match = new Match(base, id);
@@ -76,7 +92,7 @@ async function run() {
             ]);
             if (balance < 30_000_000) throw Error("Bot needs SOL.");
             if (BigInt(funds.value.amount) < 5_000_000n) throw Error("Bot needs 5 mock USDC.");
-            mkdirSync("keys", { recursive: true });
+            mkdirSync(sessionDir, { recursive: true });
             writeFileSync(sessionFile, JSON.stringify(Array.from(session.secretKey)), { mode: 0o600 });
             actions++; console.log("Join", await send(base,
               await match.enroll(bot.publicKey, session.publicKey, true, 22_000_000), bot));

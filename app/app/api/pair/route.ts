@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { releaseHouse, reserveHouse } from "@/lib/house-queue";
+import { quickMatchAllowed, releaseHouse, reserveHouse, sameOrigin } from "@/lib/house-queue";
 import { SEARCH_MS } from "@/lib/matchmaking";
 
 // Short-lived local introductions. The first request waits for a rival or the
@@ -27,9 +27,10 @@ function leaveQueue(ticket: string, entry: Entry) {
 }
 
 export async function POST(request: Request) {
-  const host = request.headers.get("host")?.split(":")[0];
-  if (host !== "localhost" && host !== "127.0.0.1")
-    return Response.json({ error: "Quick match is available in the local funded demo only." }, { status: 503 });
+  if (!quickMatchAllowed(request))
+    return Response.json({ error: "Quick match is available only when enabled on the server." }, { status: 503 });
+  if (request.headers.get("origin") && !sameOrigin(request))
+    return Response.json({ error: "Same-origin request required." }, { status: 403 });
   if (!request.headers.get("content-type")?.startsWith("application/json"))
     return new Response(null, { status: 415 });
   const raw = await request.text();
