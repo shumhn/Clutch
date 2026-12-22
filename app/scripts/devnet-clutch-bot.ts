@@ -1,10 +1,10 @@
-/** Local quick-match integration test with the real funded Clutch House bot. */
+/** Quick Match integration test with the real funded Clutch House bot. */
 import { readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { Connection, Keypair } from "@solana/web3.js";
 import { delay, Match, privateConnection, routed, send, verify } from "../lib/clutch-chain";
 
-const origin = "http://127.0.0.1:3211";
+const origin = new URL(process.env.CLUTCH_TEST_ORIGIN ?? "http://127.0.0.1:3211").origin;
 const base = new Connection("https://rpc.magicblock.app/devnet", "confirmed");
 const host = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync("keys/clutch-a.json", "utf8"))));
 const session = Keypair.generate();

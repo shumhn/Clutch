@@ -1,9 +1,8 @@
 import { randomBytes } from "node:crypto";
-import { quickMatchAllowed, releaseHouse, reserveHouse, sameOrigin } from "@/lib/house-queue";
+import { houseOnly, quickMatchAllowed, releaseHouse, reserveHouse, sameOrigin } from "@/lib/house-queue";
 import { SEARCH_MS } from "@/lib/matchmaking";
 
-// Short-lived local introductions. The first request waits for a rival or the
-// deadline. Only an unmatched ticket can then reserve a funded bot.
+// Local play can look for a human first. The public host reserves a House Bot immediately.
 type Entry = {
   player: string;
   deadline: number;
@@ -43,6 +42,8 @@ export async function POST(request: Request) {
     for (const [id, entry] of tickets)
       if (now - entry.deadline > 60_000) tickets.delete(id);
     let mine = tickets.get(ticket);
+    const returning = Boolean(mine);
+    const botOnly = houseOnly();
     if (mine && mine.player !== player) throw Error();
     if (leave) {
       if (mine) leaveQueue(ticket, mine);
@@ -53,7 +54,7 @@ export async function POST(request: Request) {
       // Local browser and server share a clock. Include request / dev compilation
       // time in the search window, and cap the deadline server-side as well.
       const start = Number.isSafeInteger(startedAt) ? Math.min(now, startedAt) : now;
-      mine = { player, deadline: Math.max(now, start + SEARCH_MS) };
+      mine = { player, deadline: botOnly ? now : Math.max(now, start + SEARCH_MS) };
       tickets.set(ticket, mine);
       const peer = mine.deadline > now && Array.from(tickets.values()).find(
         (entry) => !entry.match && entry.deadline > now && entry.player !== player,
@@ -64,7 +65,7 @@ export async function POST(request: Request) {
         peer.rival = player;
         mine.rival = peer.player;
         peer.wake?.();
-      } else {
+      } else if (mine.deadline > now) {
         const entry = mine;
         const cancel = () => leaveQueue(ticket, entry);
         request.signal.addEventListener("abort", cancel, { once: true });
@@ -77,7 +78,8 @@ export async function POST(request: Request) {
         if (tickets.get(ticket) !== mine) return Response.json({ cancelled: true });
         if (!mine.match) mine.deadline = Date.now();
       }
-    } else if (!mine.match && now >= mine.deadline) {
+    }
+    if (!mine.match && (botOnly || (returning && now >= mine.deadline))) {
       mine.match = randomBytes(16).toString("hex");
       mine.host = mine.bot = true;
       mine.reservation = reserveHouse(mine.match, ticket, player).catch(() => false);

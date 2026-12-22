@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Connection, PublicKey } from "@solana/web3.js";
 import { Match } from "@/lib/clutch-chain";
 import {
-  houseAddress, houseBotConfigured, houseSeat, quickMatchAllowed, sameOrigin,
+  houseAddress, houseBotConfigured, houseOnly, houseSeat, quickMatchAllowed, sameOrigin,
 } from "@/lib/house-queue";
 
 export const runtime = "nodejs";
@@ -19,6 +19,7 @@ export async function GET(request: Request) {
     return Response.json({
       enabled: enabled && !!addr,
       quickMatch,
+      botOnly: houseOnly(),
       address: addr,
     }, { headers: { "Cache-Control": "no-store" } });
   } catch {

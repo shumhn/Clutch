@@ -14,9 +14,11 @@ export const isLocalHost = (request: Request) => {
 };
 export const quickMatchAllowed = (request: Request) =>
   isLocalHost(request) || process.env.PUBLIC_QUICK_MATCH === "1";
+export const houseOnly = () => process.env.PUBLIC_QUICK_MATCH === "1";
 export const sameOrigin = (request: Request) => {
   const origin = request.headers.get("origin");
   if (!origin) return false;
+  if (houseOnly() && origin === process.env.QUICK_MATCH_ORIGIN) return true;
   const hosts = new Set(
     [request.headers.get("host"), request.headers.get("x-forwarded-host")]
       .flatMap((value) => (value ? value.split(",") : []))
