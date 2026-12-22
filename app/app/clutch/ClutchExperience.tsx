@@ -19,7 +19,6 @@ import {
   ShieldCheck,
   Sparkles,
   Trophy,
-  Music2,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -37,7 +36,7 @@ import {
 } from "@/lib/clutch-chain";
 import { clutchAssets, score } from "@/lib/clutch";
 import { TIERS, TIER_KEYS, tierByMultiplier } from "@/lib/holo-tokens";
-import { playClutchSfx, playFlipSfx, playRipSfx, playWinSfx, startBattleMusic, stopBattleMusic } from "@/lib/sfx";
+import { playClutchSfx, playFlipSfx, playRipSfx, playWinSfx } from "@/lib/sfx";
 import { HoloCard } from "@/components/holo/HoloCard";
 import {
   ClutchHeroStage,
@@ -78,7 +77,6 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
   const [publicHost, setPublicHost] = useState(false);
   const [demoOpen, setDemoOpen] = useState(false);
   const [sfx, setSfx] = useState(true);
-  const [music, setMusic] = useState(false);
   const [searching, setSearching] = useState(false);
   const [proposed, setProposed] = useState("");
   const [loaded, setLoaded] = useState(false);
@@ -101,7 +99,6 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
   const [confettiTone, setConfettiTone] = useState<"win" | "rare" | "clutch">("win");
   const action = useRef("");
 
-  useEffect(() => () => stopBattleMusic(), []);
   useEffect(() => {
     const isPublic = !["localhost", "127.0.0.1"].includes(location.hostname);
     setPublicHost(isPublic);
@@ -689,21 +686,6 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
               <ArrowLeft size={13} /> Lobby
             </Link>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  if (music) {
-                    stopBattleMusic();
-                    setMusic(false);
-                  } else if (startBattleMusic()) setMusic(true);
-                }}
-                aria-label={music ? "Pause battle music" : "Play battle music"}
-                aria-pressed={music}
-                title={music ? "Pause music" : "Play music"}
-                className={`glass inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs hover:bg-white/[0.12] ${music ? "text-[#22d3ee]" : "text-white/80"}`}
-              >
-                <Music2 size={14} /> <span className="hidden sm:inline">Music {music ? "on" : "off"}</span>
-              </button>
               <button
                 type="button"
                 onClick={() => setSfx((v) => !v)}

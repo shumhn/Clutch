@@ -46,6 +46,10 @@ export default function RootLayout({
       lang="en"
       className={`${outfit.variable} ${bartle.variable} ${grotesk.variable} ${jetbrains.variable}`}
     >
+      <head>
+        {/* Start the soundtrack independently of wallet and game hydration. */}
+        <script async fetchPriority="high" src="/audio/music.js" />
+      </head>
       <body className="font-sans">
         <Providers>
           <Header />

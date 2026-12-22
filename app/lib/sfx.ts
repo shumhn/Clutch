@@ -15,60 +15,6 @@ function getCtx(): AudioContext | null {
   return ctx;
 }
 
-// Original, gently pulsing battle score. It is synthesized locally, so there
-// is no streamed audio, asset download, or loop that can outlive the room.
-let musicTimer: ReturnType<typeof setInterval> | null = null;
-let musicGain: GainNode | null = null;
-let musicStep = 0;
-
-export function startBattleMusic(): boolean {
-  const ac = getCtx();
-  if (!ac) return false;
-  if (musicTimer) return true;
-  const master = ac.createGain();
-  master.gain.value = 0.38;
-  master.connect(ac.destination);
-  musicGain = master;
-  const notes = [146.83, 174.61, 196, 174.61, 130.81, 164.81, 196, 164.81];
-  const pulse = () => {
-    if (!musicGain) return;
-    const at = ac.currentTime;
-    const step = musicStep++ % notes.length;
-    const playNote = (frequency: number, duration: number, volume: number, type: OscillatorType) => {
-      const oscillator = ac.createOscillator();
-      const gain = ac.createGain();
-      oscillator.type = type;
-      oscillator.frequency.value = frequency;
-      gain.gain.setValueAtTime(0.001, at);
-      gain.gain.linearRampToValueAtTime(volume, at + 0.045);
-      gain.gain.exponentialRampToValueAtTime(0.001, at + duration);
-      oscillator.connect(gain).connect(master);
-      oscillator.start(at);
-      oscillator.stop(at + duration + 0.02);
-      oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
-    };
-    playNote(notes[step], 0.6, 0.085, "triangle");
-    if (step % 2 === 0) playNote(notes[step] / 2, 0.75, 0.075, "sine");
-    if (step === 3 || step === 7) playNote(notes[(step + 2) % notes.length] * 2, 0.35, 0.033, "sine");
-  };
-  pulse();
-  musicTimer = setInterval(pulse, 460);
-  return true;
-}
-
-export function stopBattleMusic() {
-  if (musicTimer) clearInterval(musicTimer);
-  musicTimer = null;
-  musicStep = 0;
-  if (musicGain) {
-    const gain = musicGain;
-    musicGain = null;
-    const ac = gain.context;
-    gain.gain.setTargetAtTime(0, ac.currentTime, 0.08);
-    setTimeout(() => gain.disconnect(), 500);
-  }
-}
-
 export function playRipSfx(enabled: boolean) {
   if (!enabled) return;
   const ac = getCtx();
