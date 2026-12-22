@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { Inter, Instrument_Sans, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
-import "./studio.css";
 import Providers from "@/components/Providers";
 import Header from "@/components/Header";
 import BrandMark from "@/components/BrandMark";
@@ -24,9 +23,9 @@ const mono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "1Scratch — Scratch. Match. Own.",
+  title: "Clutch — Five cards. One second chance.",
   description:
-    "The stock scratcher on Solana. Scratch, match three tickers, and claim devnet stock tokens. Powered by MagicBlock VRF.",
+    "Play five rounds of sealed stock cards. Once per battle, risk your revealed card for a new MagicBlock VRF draw.",
 };
 
 export default function RootLayout({
@@ -47,12 +46,20 @@ export default function RootLayout({
             <div className="page-container">
               <div className="footer-top">
                 <div>
-                  <Link href="/" aria-label="1Scratch home">
+                  <Link href="/" aria-label="Clutch home">
                     <BrandMark />
                   </Link>
-                  <p>A little luck. A piece of the market.</p>
+                  <p>Five cards. One second chance.</p>
                 </div>
                 <div className="footer-links">
+                  <a
+                    className="text-link"
+                    href="https://explorer.solana.com/address/6Vh65V7jZCvUj847zw7dLGFKexqbPzkfKCuMAwVBgaDL?cluster=devnet"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Clutch program ↗
+                  </a>
                   <a
                     className="text-link"
                     href="https://docs.magicblock.gg"
@@ -61,19 +68,11 @@ export default function RootLayout({
                   >
                     MagicBlock
                   </a>
-                  <a
-                    className="text-link"
-                    href="https://explorer.solana.com/address/CwvfeJmKV5cEJwrUU3M12C3d97vf7MyUoT6BnSCJNqCP?cluster=devnet"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Program ↗
-                  </a>
                 </div>
               </div>
               <div className="footer-bottom">
                 <p>Devnet edition · Tokens are not company shares.</p>
-                <p>Built on Solana. Randomness by MagicBlock.</p>
+                <p>Clutch Packs use MagicBlock private rollups and VRF on devnet.</p>
               </div>
             </div>
           </footer>

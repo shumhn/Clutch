@@ -8,23 +8,11 @@ export default function BrandMark() {
         fill="none"
         aria-hidden="true"
       >
-        <path
-          d="M7 10.5 24 5l5.5 17-17 5.5L7 10.5Z"
-          stroke="currentColor"
-          strokeWidth="1.4"
-        />
-        <path
-          d="M7 10h22v6a3 3 0 0 0 0 6v5H7v-5a3 3 0 0 0 0-6v-6Z"
-          fill="currentColor"
-        />
-        <path
-          d="m15 14 6 9m-1-10 3 4m-10 3 3 4"
-          stroke="var(--logo-ink)"
-          strokeWidth="1.5"
-        />
+        <path d="M27 9.5a13 13 0 1 0 0 17" stroke="currentColor" strokeWidth="5" strokeLinecap="round" />
+        <path d="m22 17-7 7m6-14-7 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
       </svg>
       <span>
-        1<span className="brand-weight">scratch</span>
+        <span className="brand-weight">clutch</span>
         <small>DEVNET</small>
       </span>
     </span>

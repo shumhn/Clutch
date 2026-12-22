@@ -2,7 +2,7 @@ export default function Loading() {
   return (
     <div
       className="page-container py-12"
-      aria-label="Loading 1Scratch"
+      aria-label="Loading Clutch"
       aria-busy="true"
     >
       <div className="skeleton h-3 w-40" />

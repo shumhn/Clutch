@@ -61,7 +61,7 @@ export default function Providers({ children }: { children: React.ReactNode }) {
     const wallets = detectWallets();
     if (wallets.length === 0) {
       throw new Error(
-        "No wallet detected. Open 1Scratch in a browser with Phantom or Solflare installed.",
+        "No wallet detected. Open Clutch in a browser with Phantom or Solflare installed.",
       );
     }
     const chosen = name
@@ -152,11 +152,11 @@ export default function Providers({ children }: { children: React.ReactNode }) {
                 attempt === 2 ||
                 !/blockhash not found|minimum context slot|node is behind/i.test(message)
               ) throw error;
-              // Retry the same signed bytes: this cannot create a second card.
+              // Retry the same signed bytes: this cannot create a second match.
               await new Promise((resolve) => setTimeout(resolve, 450));
             }
           }
-          throw new Error("Could not submit card transaction. Try again.");
+          throw new Error("Could not submit match transaction. Try again.");
         } catch (error) {
           if (!(error instanceof SendTransactionError)) throw error;
           const logs: string[] = [
@@ -183,11 +183,11 @@ export default function Providers({ children }: { children: React.ReactNode }) {
           const technicalDetail = programError ??
             (simulationError ? JSON.stringify(simulationError) : error.transactionError.message);
           const detail = /InsufficientFundsForFee|insufficient funds|attempt to debit an account/i.test(technicalDetail)
-            ? "Not enough devnet SOL for card-account rent, the VRF request, and network fees. Add devnet SOL, then try again."
+            ? "Not enough devnet SOL for match rent and network fees. Add devnet SOL, then try again."
             : simulationError === null && !logs.length
               ? "RPC preflight failed, but a fresh simulation passed. This looks temporary; try again."
               : technicalDetail;
-          throw new Error(`Card transaction failed: ${detail}`);
+          throw new Error(`Match transaction failed: ${detail}`);
         }
       },
       signTransaction: async (tx) => {
