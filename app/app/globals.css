@@ -332,6 +332,9 @@ body {
 .pack-shake {
   animation: pack-shake 0.34s ease-in-out infinite;
 }
+.pack-tear-shake {
+  animation: pack-shake 0.34s ease-in-out 2;
+}
 @keyframes card-flip-reveal {
   0% {
     transform: perspective(1100px) rotateY(96deg) scale(0.86);
@@ -617,6 +620,7 @@ body {
   .float-left,
   .float-right,
   .pack-shake,
+  .pack-tear-shake,
   .flipin,
   .clutch-swap,
   .score-pop,

@@ -192,7 +192,7 @@ export function TearableFoilPack({
     <div className="relative flex flex-col items-center">
       <div
         className={`relative w-[166px] sm:w-[214px] ${
-          busy || ripping ? "pack-shake" : ready ? "" : "bob"
+          ripping ? "pack-tear-shake" : busy ? "pack-shake" : ready ? "" : "bob"
         }`}
       >
         <div
@@ -208,7 +208,7 @@ export function TearableFoilPack({
         <div className="relative overflow-visible">
           <img
             src={src}
-            alt={isYou ? "Your sealed pack" : "Opponent sealed pack"}
+            alt={`${isYou ? "Your" : "Opponent"} ${ripping ? "torn" : "sealed"} pack`}
             draggable={false}
             className="h-auto w-full select-none transition-transform duration-300"
             style={{
@@ -293,6 +293,8 @@ export function TearableFoilPack({
           <span style={{ color: accentHex }}>
             {isYou ? "Torn & locked" : "Ready to flip"}
           </span>
+        ) : ripping ? (
+          <span className="text-[#94a3b8]">Seal torn</span>
         ) : interactive ? (
           <span className="text-[#94a3b8]">Drag seal or tap to rip</span>
         ) : (

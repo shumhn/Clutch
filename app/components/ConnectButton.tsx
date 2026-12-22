@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronDown, Copy, LogOut, Wallet, X, Zap } from "lucide-react";
+import { Check, ChevronDown, Copy, LogOut, Wallet, X } from "lucide-react";
 import { useWallet } from "./Providers";
 import { detectWallets } from "@/lib/wallet";
 
@@ -78,7 +78,7 @@ export default function ConnectButton() {
             aria-label={`${walletName ?? "Wallet"} ${short}; open account menu`}
             className="inline-flex h-10 items-center gap-2 rounded-full border border-white/15 bg-white/[0.08] px-3.5 text-sm font-semibold text-white transition hover:bg-white/[0.14]"
           >
-            {walletName === "Guest wallet" ? <Zap size={15} className="text-[#22d3ee]" /> : <Wallet size={15} />}
+            <Wallet size={15} className={walletName === "Guest wallet" ? "text-[#22d3ee]" : undefined} />
             <span className="hidden sm:inline">{walletName === "Guest wallet" ? "Guest" : walletName}</span>
             <span className="font-mono text-xs text-white/70">{short}</span>
             <ChevronDown size={14} className="text-white/60" />
@@ -131,7 +131,7 @@ export default function ConnectButton() {
             </div>
 
             <button type="button" onClick={playInstantly} disabled={connecting} className="mt-7 flex min-h-[72px] w-full items-center gap-4 rounded-2xl bg-[#22d3ee] px-4 text-left text-[#03151c] transition hover:bg-[#67e8f9] disabled:opacity-50">
-              <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-black/10"><Zap size={23} /></span>
+              <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-black/10"><Wallet size={23} /></span>
               <span className="flex-1"><strong className="block text-base">{connecting ? "Setting up your wallet…" : "Play instantly"}</strong><span className="block text-xs font-medium opacity-65">{guestAvailable === true ? `Browser guest wallet · ${guestOffer}` : "Checking guest funding…"}</span></span>
               <span className="text-xl">↗</span>
             </button>

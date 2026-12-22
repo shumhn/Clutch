@@ -36,7 +36,8 @@ import {
   type State,
 } from "@/lib/clutch-chain";
 import { clutchAssets, score } from "@/lib/clutch";
-import { CLUTCH_ODDS_V2, clutchTable, percent } from "@/lib/clutch-odds";
+import { CLUTCH_ODDS_V2 } from "@/lib/clutch-odds";
+import { completedClutchRedraws, type ClutchRedraw } from "@/lib/clutch-reveal";
 import { TIERS, TIER_KEYS, tierByMultiplier } from "@/lib/holo-tokens";
 import { playClutchSfx, playFlipSfx, playRipSfx, playWinSfx } from "@/lib/sfx";
 import { HoloCard } from "@/components/holo/HoloCard";
@@ -45,8 +46,12 @@ import {
   TearableFoilPack,
 } from "@/components/holo/ClutchPack";
 import { ConfettiBurst } from "@/components/holo/ConfettiBurst";
+import { ClutchReveal } from "@/components/holo/ClutchReveal";
 import { RaritySplash } from "@/components/holo/RaritySplash";
+import { usePackOpening } from "@/components/holo/usePackOpening";
 import MatchHistory from "@/components/MatchHistory";
+import ClutchExplainer from "@/components/ClutchExplainer";
+import WhyMagicBlock from "@/components/WhyMagicBlock";
 import QuickMatch, { MatchStage } from "@/components/QuickMatch";
 import { SEARCH_MS, type Pairing } from "@/lib/matchmaking";
 import { useRouter } from "next/navigation";
@@ -125,10 +130,14 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
   const [recent, setRecent] = useState<string[]>([]);
   const [houseAddress, setHouseAddress] = useState("");
   const [splashKey, setSplashKey] = useState<string | null>(null);
-  const [dismissedSplash, setDismissedSplash] = useState<string | null>(null);
   const [confetti, setConfetti] = useState(0);
   const [confettiTone, setConfettiTone] = useState<"win" | "rare" | "clutch">("win");
   const action = useRef("");
+  const lastFlip = useRef<string | null>(null);
+  const [optimisticRip, setOptimisticRip] = useState<string | null>(null);
+  const [pendingClutchRound, setPendingClutchRound] = useState<string | null>(null);
+  const [redraws, setRedraws] = useState<ClutchRedraw[]>([]);
+  const observedRound = useRef<{ id: string; round: number } | null>(null);
 
   useEffect(() => {
     const isPublic = !["localhost", "127.0.0.1"].includes(location.hostname);
@@ -142,10 +151,19 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
   const seat = state && who ? state.players.findIndex((p) => p.equals(who)) : -1;
   const currentAsset =
     state && state.round < 5 ? clutchAssets[state.assets[state.round]] : null;
-  const totals = state ? score(state.cards) : null;
   const houseGame = !!state && state.players[1]?.toString() === houseAddress;
   const mySeat = seat < 0 ? 0 : seat;
   const rivalSeat = mySeat === 0 ? 1 : 0;
+  const roundKey = state?.state === 3 ? `${id}:${state.round}` : null;
+  const yourReady = !!(roundKey && state && state.ready & (1 << mySeat));
+  const rivalReady = !!(roundKey && state && state.ready & (1 << rivalSeat));
+  const confirmed = !!roundKey && state?.phase === 1;
+  const youStartedRip = !!roundKey && optimisticRip === roundKey;
+  const { showCards, youRipping, rivalRipping } = usePackOpening(
+    roundKey, confirmed, yourReady || youStartedRip, rivalReady,
+  );
+  const openingCards = confirmed && !showCards;
+  const totals = state ? score(openingCards ? state.cards.slice(0, state.round * 2) : state.cards) : null;
   const myTotal = totals?.totals[mySeat] ?? 0;
   const rivalTotal = totals?.totals[rivalSeat] ?? 0;
   const poolTotal = myTotal + rivalTotal;
@@ -163,24 +181,34 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
   const rivalTier = tierByMultiplier(rivalCardValue);
 
   useEffect(() => {
-    if (!state || state.state !== 3 || state.phase !== 1 || !currentAsset) return;
-    const key = `${id}-${state.round}-${myCardValue}`;
-    if (myCardValue >= 5 && key !== dismissedSplash) {
-      playFlipSfx(sfx, true);
-      setSplashKey(key);
+    if (!roundKey || !showCards || lastFlip.current === roundKey) return;
+    lastFlip.current = roundKey;
+    playFlipSfx(sfx, myCardValue >= 5 || rivalCardValue >= 5);
+    if (myCardValue >= 5) {
+      setSplashKey(roundKey);
       setConfettiTone("rare");
       setConfetti((c) => c + 1);
     }
-  }, [
-    state?.state,
-    state?.phase,
-    state?.round,
-    id,
-    myCardValue,
-    currentAsset,
-    dismissedSplash,
-    sfx,
-  ]);
+  }, [roundKey, showCards, myCardValue, rivalCardValue, sfx]);
+
+  useEffect(() => {
+    if (!state) return;
+    const previous = observedRound.current;
+    if (!previous || previous.id !== id) {
+      observedRound.current = { id, round: state.round };
+      return;
+    }
+    if (state.round <= previous.round) return;
+    observedRound.current = { id, round: state.round };
+    const completed = completedClutchRedraws(state, previous.round);
+    if (!completed.length) return;
+    setRedraws(completed);
+    playClutchSfx(sfx);
+    if (completed.some(({ before, after }) => after > before)) {
+      setConfettiTone("clutch");
+      setConfetti((c) => c + 1);
+    }
+  }, [id, state, sfx]);
 
   useEffect(() => {
     if (state?.state === 5 && totals && totals.winner !== null) {
@@ -400,12 +428,11 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
     setError("");
     action.current = marker;
     try {
-      if (kind === "scratch") playRipSfx(sfx);
-      if (kind === "clutch") {
-        playClutchSfx(sfx);
-        setConfettiTone("clutch");
-        setConfetti((c) => c + 1);
+      if (kind === "scratch") {
+        setOptimisticRip(roundKey);
+        playRipSfx(sfx);
       }
+      if (kind === "clutch") setPendingClutchRound(roundKey);
       const er = await privateConnection(key);
       const match = new Match(connection, id);
       const sig =
@@ -416,6 +443,8 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
       retry((n) => n + 1);
     } catch (e) {
       action.current = "";
+      if (kind === "scratch") setOptimisticRip(null);
+      if (kind === "clutch") setPendingClutchRound(null);
       setError(message(e));
     } finally {
       setBusy(false);
@@ -605,10 +634,9 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
       (state.state === 0 &&
         (seat === 0 || now() >= state.deadline.toNumber())) ||
       (state.state === 1 && now() >= state.deadline.toNumber()));
-  const yourReady = !!(state && state.ready & (1 << mySeat));
-  const rivalReady = !!(state && state.ready & (1 << rivalSeat));
   const choiceReady =
     state && seat >= 0 && !!(state.choiceReady & (1 << seat));
+  const clutchPending = !!roundKey && pendingClutchRound === roundKey;
   const used = !!(state && state.clutchUsed & (1 << mySeat));
   const rivalUsed = !!(state && state.clutchUsed & (1 << rivalSeat));
 
@@ -642,16 +670,22 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
   return (
     <div className="space-y-16 sm:space-y-20">
       <ConfettiBurst burstKey={confetti} tone={confettiTone} />
+      {redraws.length > 0 && (
+        <ClutchReveal
+          key={`${id}-clutch-${redraws[redraws.length - 1].round}`}
+          redraws={redraws}
+          sfx={sfx}
+          labels={seat === 0 ? ["You", houseGame ? "House Bot" : "Rival"]
+            : seat === 1 ? ["Rival", "You"] : ["Player 1", houseGame ? "House Bot" : "Player 2"]}
+        />
+      )}
 
-      {splashKey && currentAsset && state?.phase === 1 && (
+      {splashKey === roundKey && splashKey && currentAsset && showCards && (
         <RaritySplash
           rarity={myTier.key}
           symbol={currentAsset.symbol}
           mult={`${myCardValue}×`}
-          onClose={() => {
-            setDismissedSplash(splashKey);
-            setSplashKey(null);
-          }}
+          onClose={() => setSplashKey(null)}
         />
       )}
 
@@ -663,38 +697,38 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
             <ClutchHeroStage />
           </div>
 
-          {/* RIGHT: Razor-sharp 3-line display headline + controls */}
-          <div className="fade-up order-1 flex flex-col items-start [animation-delay:70ms] lg:order-2">
+          {/* RIGHT: Display headline and controls */}
+          <div className="fade-up order-1 flex min-w-0 flex-col items-start [animation-delay:70ms] [container-type:inline-size] lg:order-2">
             <div className="flex items-center gap-4 opacity-90" aria-label="Built with Solana and MagicBlock">
               <img src="/brand/solana.svg" alt="Solana" className="h-5 w-5 rounded-full" />
               <img src="/brand/magicblock-wordmark.svg" alt="MagicBlock" className="h-4 w-auto" />
             </div>
 
-            <h1 className="display mt-5 text-[clamp(min(6.5vw,24px),3.1vw,40px)] leading-[1.12] text-white">
-              <span className="block whitespace-nowrap">Crack five.</span>
-              <span className="mt-1.5 block whitespace-nowrap text-[#22d3ee]">Call Clutch.</span>
-              <span className="mt-1.5 block whitespace-nowrap">Take both.</span>
+            <h1 className="display mt-5 text-[min(7.4cqi,46px)] leading-[1.12] text-[var(--color-fg)]">
+              <span className="block whitespace-nowrap">ONE CLUTCH</span>
+              <span className="mt-1.5 block whitespace-nowrap text-[var(--color-accent)]">CAN FLIP</span>
+              <span className="mt-1.5 block whitespace-nowrap">THE MATCH.</span>
             </h1>
 
             <p className="subhead mt-5 max-w-[460px] text-[17px] leading-[1.45] text-[#cbd5e1] sm:text-[19px]">
-              Two sealed packs open side by side. One secret redraw flips the match.
+              Battle a rival over five rounds. Keep the stock cards you pull, or use your one Clutch to swap a card for a hidden draw that could change the whole game.
             </p>
 
             <div className="cl-play-actions mt-7">
+              <Link href="/clutch/demo" className="button-primary">
+                <Play size={14} className="fill-current" aria-hidden="true" />
+                Try live demo
+              </Link>
               {!hideQuickMatch && (
                 <button
                   type="button"
-                  className="button-primary"
+                  className="button-secondary"
                   disabled={busy || !loaded || wallet.connecting}
                   onClick={startQuickMatch}
                 >
-                  Quick match <ArrowRight size={16} />
+                  Quick match <ArrowRight size={16} aria-hidden="true" />
                 </button>
               )}
-              <Link href="/clutch/demo" className={hideQuickMatch ? "button-primary" : "button-secondary"}>
-                <Play size={14} className={hideQuickMatch ? "fill-current" : "fill-cyan-400 text-cyan-400"} />
-                Try live demo
-              </Link>
             </div>
 
             <p className="mt-3 text-sm text-slate-300" role="status">
@@ -761,8 +795,9 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
 
           <div className="mt-6 text-center">
             <h1 className="display text-[28px] text-white sm:text-[42px]">
-              {state?.state === 3 && state.phase === 1
+              {showCards
                 ? "Keep or Clutch"
+                : openingCards ? "Opening"
                 : state?.state === 3
                   ? `Round ${state.round + 1}`
                   : state?.state === 7
@@ -776,7 +811,7 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
                     : "Dealing"}
             </h1>
             <p className="subhead mt-2 text-lg text-white/85" aria-live="polite">
-              {status}
+              {openingCards ? "Both packs are open. Revealing the cards…" : status}
             </p>
           </div>
 
@@ -845,7 +880,7 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
                 <div className="grid grid-cols-5 gap-2">
                   {Array.from({ length: 5 }, (_, i) => {
                     const revealed =
-                      i < state.round || (state.phase === 1 && i === state.round);
+                      i < state.round || (showCards && i === state.round);
                     const active = state.state === 3 && i === state.round;
                     const done = i < state.round || state.state === 5;
                     const clutched =
@@ -932,17 +967,19 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
                       </div>
 
                       <div className="mt-4 flex flex-1 flex-col items-center justify-center py-2">
-                        {state.phase === 0 ? (
+                        {!showCards ? (
                           <TearableFoilPack
+                            key={`you-${roundKey}`}
                             side="you"
                             roundLabel={`ROUND ${state.round + 1}`}
                             busy={busy}
                             ready={yourReady}
-                            interactive={seat >= 0 && !yourReady}
+                            ripping={youRipping}
+                            interactive={seat >= 0 && !youRipping && !yourReady}
                             onRip={() => play("scratch")}
                           />
                         ) : (
-                          <div className="flipin">
+                          <div key={`you-card-${roundKey}`} className="flipin">
                             <HoloCard
                               symbol={currentAsset?.symbol || "NVDAx"}
                               rarity={myTier.key}
@@ -993,14 +1030,17 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
                       </div>
 
                       <div className="mt-4 flex flex-1 flex-col items-center justify-center py-2">
-                        {state.phase === 0 ? (
+                        {!showCards ? (
                           <TearableFoilPack
+                            key={`rival-${roundKey}`}
                             side="rival"
                             roundLabel={`ROUND ${state.round + 1}`}
                             ready={rivalReady}
+                            ripping={rivalRipping}
                           />
                         ) : (
                           <div
+                            key={`rival-card-${roundKey}`}
                             className="flipin"
                             style={{ animationDelay: "90ms" }}
                           >
@@ -1036,12 +1076,12 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
                         Torn &amp; locked · waiting for rival…
                       </p>
                     )}
-                    {state.phase === 1 && seat >= 0 && !choiceReady && (
+                    {showCards && seat >= 0 && !choiceReady && (
                       <div className="grid w-full grid-cols-2 gap-3">
                         <button
                           type="button"
                           className="cl-btn-keep"
-                          disabled={busy}
+                          disabled={busy || clutchPending}
                           onClick={() => play("keep")}
                         >
                           <span className="text-[15px] font-bold">
@@ -1054,12 +1094,12 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
                         <button
                           type="button"
                           className="cl-btn-clutch"
-                          disabled={busy || used}
+                          disabled={busy || used || clutchPending}
                           onClick={() => play("clutch")}
                         >
                           <span className="inline-flex items-center gap-1.5 text-[15px] font-bold">
                             <RotateCcw size={14} />
-                            {used ? "Spent" : "Clutch"}
+                            {clutchPending ? "Locking…" : used ? "Spent" : "Clutch"}
                           </span>
                           <span className="num text-[11px] opacity-75">
                             {used ? "One per match" : state.clutchUsed & CLUTCH_ODDS_V2 ? "25% chance of 0×" : "Secret redraw"}
@@ -1067,9 +1107,9 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
                         </button>
                       </div>
                     )}
-                    {state.phase === 1 && choiceReady && (
+                    {showCards && choiceReady && (
                       <p className="glass num rounded-full px-4 py-2 text-xs text-[#ff6b4a]">
-                        Choice locked · revealing both together…
+                        {clutchPending ? "Clutch locked · waiting for rival’s choice…" : "Choice locked · revealing both together…"}
                       </p>
                     )}
                   </div>
@@ -1139,7 +1179,7 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
               <div className="surface mx-auto mt-8 max-w-xl overflow-hidden">
                 {Array.from({ length: 5 }, (_, i) => {
                   const show =
-                    i < state.round || (state.phase === 1 && i === state.round);
+                    i < state.round || (showCards && i === state.round);
                   const clutched =
                     state.clutchAt[0] === i || state.clutchAt[1] === i;
                   return (
@@ -1218,6 +1258,8 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
       )}
 
       {!isRoom && <>
+      <ClutchExplainer />
+      <WhyMagicBlock />
       {/* ---------- DRAW ODDS (all 7 HoloCards) ---------- */}
       <section id="odds" className="cl-section-anchor">
         <div className="flex flex-wrap items-end justify-between gap-2">
@@ -1261,18 +1303,6 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
             );
           })}
         </ul>
-        <div className="mt-6">
-          <h3 className="text-lg font-semibold text-white">Clutch redraw odds</h3>
-          <p className="mt-1 text-sm text-slate-400">New matches use the same redraw odds for both players.</p>
-          <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {clutchTable.map(({ multiplier, weight }) => (
-              <div key={multiplier} className="glass flex justify-between gap-2 rounded-xl px-3 py-2">
-                <dt>{multiplier}×</dt>
-                <dd>{percent(weight)}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
       </section>
 
       {/* ---------- REDESIGNED RULES (Asymmetric editorial split, NOT 4-card clone) ---------- */}

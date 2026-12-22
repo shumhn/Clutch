@@ -13,19 +13,40 @@ import {
   X,
 } from "lucide-react";
 import { clutchAssets } from "@/lib/clutch";
-import { cardMultiplier, clutchTable, DRAW_BUCKETS, percent } from "@/lib/clutch-odds";
+import { completedClutchRedraws, type ClutchRedraw } from "@/lib/clutch-reveal";
+import { cardMultiplier, DRAW_BUCKETS, percent } from "@/lib/clutch-odds";
 import { tierByMultiplier } from "@/lib/holo-tokens";
 import { playClutchSfx, playFlipSfx, playRipSfx, playWinSfx } from "@/lib/sfx";
 import { HoloCard } from "./HoloCard";
 import { TearableFoilPack } from "./ClutchPack";
+import { FOIL_RIP_MS } from "./usePackOpening";
 import { ConfettiBurst } from "./ConfettiBurst";
+import { ClutchReveal } from "./ClutchReveal";
 import { RaritySplash } from "./RaritySplash";
 
-const demoRoll = (clutch: boolean) =>
-  cardMultiplier(Math.floor(Math.random() * DRAW_BUCKETS), clutch);
+const demoRedrawTable = [
+  { multiplier: 0, weight: 10_000 },
+  { multiplier: 1, weight: 15_000 },
+  { multiplier: 2, weight: 40_000 },
+  { multiplier: 3, weight: 30_000 },
+  { multiplier: 5, weight: 5_000 },
+] as const;
+
+const demoTwoOrHigherChance = percent(demoRedrawTable.reduce(
+  (total, { multiplier, weight }) => multiplier >= 2 ? total + weight : total,
+  0,
+));
+
+function demoRedraw(roll: number) {
+  for (const { multiplier, weight } of demoRedrawTable) {
+    if (roll < weight) return multiplier;
+    roll -= weight;
+  }
+  throw new RangeError("Card roll is outside the demo redraw table.");
+}
 
 function redrawOdds(multiplier: number) {
-  const tier = clutchTable.find((tier) => tier.multiplier === multiplier);
+  const tier = demoRedrawTable.find((tier) => tier.multiplier === multiplier);
   return tier && percent(tier.weight);
 }
 
@@ -59,12 +80,12 @@ const createDemoMatch = (): DemoMatch => {
     const j = Math.floor(Math.random() * (i + 1));
     [assets[i], assets[j]] = [assets[j], assets[i]];
   }
-  const baseCards = Array.from({ length: 10 }, () => demoRoll(false));
+  const baseCards = Array.from({ length: 10 }, () => cardMultiplier(Math.floor(Math.random() * DRAW_BUCKETS), false));
   return {
     ...sealedMatch(),
     assets,
     baseCards,
-    replacements: Array.from({ length: 10 }, () => demoRoll(true)),
+    replacements: Array.from({ length: 10 }, () => demoRedraw(Math.floor(Math.random() * DRAW_BUCKETS))),
     cards: [...baseCards],
   };
 };
@@ -75,6 +96,7 @@ export function DemoBattle() {
   const transition = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(transition.current), []);
   const [sfx, setSfx] = useState(true);
+  const [redraws, setRedraws] = useState<ClutchRedraw[]>([]);
   const [confetti, setConfetti] = useState(0);
   const [confettiTone, setConfettiTone] = useState<"win" | "rare" | "clutch">("win");
   const [splashKey, setSplashKey] = useState<string | null>(null);
@@ -129,7 +151,7 @@ export function DemoBattle() {
       const index = current.round * 2;
       playFlipSfx(sfx, current.cards[index] >= 5 || current.cards[index + 1] >= 5);
       setMatch((m) => ({ ...m, phase: "choice" }));
-    }, 500);
+    }, FOIL_RIP_MS);
   };
 
   const decide = (useClutch: boolean) => {
@@ -158,9 +180,16 @@ export function DemoBattle() {
     }
 
     if (youSwapped || rivalSwapped) {
+      const completed = completedClutchRedraws(
+        { ...match, round: r + 1, cards: nextCards, clutchAt: nextClutch },
+        r,
+      );
+      setRedraws(completed);
       playClutchSfx(sfx);
-      setConfettiTone("clutch");
-      setConfetti((c) => c + 1);
+      if (completed.some(({ before, after }) => after > before)) {
+        setConfettiTone("clutch");
+        setConfetti((c) => c + 1);
+      }
       setMatch((m) => ({
         ...m,
         cards: nextCards,
@@ -192,6 +221,7 @@ export function DemoBattle() {
   const replay = () => {
     setSplashKey(null);
     setDismissedSplash(null);
+    setRedraws([]);
     setMatch(sealedMatch());
   };
 
@@ -200,6 +230,14 @@ export function DemoBattle() {
   return (
     <section className="mesh overflow-hidden rounded-[28px] border border-white/10 px-5 py-7 sm:px-9 sm:py-10">
       <ConfettiBurst burstKey={confetti} tone={confettiTone} />
+      {redraws.length > 0 && (
+        <ClutchReveal
+          key={`clutch-${redraws[redraws.length - 1].round}`}
+          redraws={redraws}
+          sfx={sfx}
+          labels={["You", "House Bot"]}
+        />
+      )}
 
       {splashKey && match.phase === "choice" && (
         <RaritySplash
@@ -318,7 +356,7 @@ export function DemoBattle() {
         </h1>
         <p className="subhead mt-2 text-lg text-white/85">
           {isDone
-            ? "Simulated with real Clutch odds. Ready for Solana devnet?"
+            ? "Ready to play a match on Solana devnet?"
             : match.phase === "sealed"
               ? "Crack both packs together on one screen."
               : `${asset.symbol} · compare side by side.`}
@@ -526,7 +564,7 @@ export function DemoBattle() {
                   {myUsed ? "Spent" : "Clutch"}
                 </span>
                 <span className="num text-[11px] opacity-75">
-                  {myUsed ? "One per match" : "Secret redraw"}
+                  {myUsed ? "One per match" : `${demoTwoOrHigherChance} chance of 2×+`}
                 </span>
               </button>
             </div>

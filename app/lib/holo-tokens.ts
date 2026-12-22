@@ -85,7 +85,7 @@ export const TIERS: Record<TierKey, TierStyle> = {
     odds: "5%",
     color: "#7BD88F",
     glow: "#3E8F55",
-    symbol: "bolt",
+    symbol: "sparkle",
     fx: "burst",
   },
   rare: {

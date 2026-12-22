@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Bot, Check, Crosshair, Radar, Swords, UserRound, X, Zap } from "lucide-react";
+import { Bot, Check, Crosshair, Radar, Swords, UserRound, X } from "lucide-react";
 import { SEARCH_MS, type Pairing } from "@/lib/matchmaking";
 import { TiltPack } from "./holo/ClutchPack";
 import "./quick-match.css";
@@ -82,7 +82,6 @@ export function MatchStage({
       </div>
       {warmup && (
         <button type="button" className="qm-warmup" onClick={tap} aria-label={`Warm-up, ${charge} of 5 taps. Just for fun.`}>
-          <Zap size={15} />
           {charge === 5 ? "Fully charged!" : "Warm-up · tap your pack"}
           <span className="qm-meter" aria-hidden="true">
             {[1,2,3,4,5].map(i => <i key={i} className={i <= charge ? "lit" : ""} />)}
