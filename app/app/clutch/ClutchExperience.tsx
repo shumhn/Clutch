@@ -46,6 +46,7 @@ import {
 import { ConfettiBurst } from "@/components/holo/ConfettiBurst";
 import { DemoBattle } from "@/components/holo/SimultaneousArena";
 import { RaritySplash } from "@/components/holo/RaritySplash";
+import MatchHistory from "@/components/MatchHistory";
 import QuickMatch, { MatchStage } from "@/components/QuickMatch";
 import { SEARCH_MS, type Pairing } from "@/lib/matchmaking";
 import { useRouter } from "next/navigation";
@@ -844,6 +845,7 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
             </div>
           )}
 
+          {state?.state === 7 && <MatchHistory key={id} id={id} state={state} />}
           {state && state.state >= 3 && state.state <= 5 && (
             <>
               <div className="mx-auto mt-7 max-w-2xl space-y-4">
@@ -1138,6 +1140,8 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
                   </Link>
                 </div>
               )}
+
+              {state.state === 5 && <MatchHistory key={id} id={id} state={state} />}
 
               <div className="surface mx-auto mt-8 max-w-xl overflow-hidden">
                 {Array.from({ length: 5 }, (_, i) => {
