@@ -7,10 +7,10 @@ resolution = true
 skip-lint = false
 
 [programs.localnet]
-scratchers = "CwvfeJmKV5cEJwrUU3M12C3d97vf7MyUoT6BnSCJNqCP"
+clutch = "6Vh65V7jZCvUj847zw7dLGFKexqbPzkfKCuMAwVBgaDL"
 
 [programs.devnet]
-scratchers = "CwvfeJmKV5cEJwrUU3M12C3d97vf7MyUoT6BnSCJNqCP"
+clutch = "6Vh65V7jZCvUj847zw7dLGFKexqbPzkfKCuMAwVBgaDL"
 
 [provider]
 cluster = "localnet"
