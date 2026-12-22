@@ -32,6 +32,7 @@ import {
   type State,
 } from "../lib/clutch-chain";
 import { score } from "../lib/clutch";
+import { CLUTCH_ODDS_V2, clutchTable } from "../lib/clutch-odds";
 import { USDC_MINT } from "../lib/consts";
 
 const base = new Connection("https://rpc.magicblock.app/devnet", "confirmed");
@@ -271,6 +272,17 @@ async function run() {
   }
   assert(r && r !== "delegated" && r.state === 5);
   assert.equal(await verify(r), true, "settled draw verification");
+  if (!argument) {
+    assert.equal(r.clutchUsed, CLUTCH_ODDS_V2 | 3, "both seats used the revised odds");
+    assert.deepEqual(r.clutchAt, [2, 3]);
+    evidence.clutch = r.clutchAt.map((round, seat) => {
+      const i = round * 2 + seat;
+      const replacement = r.cards[i];
+      assert(clutchTable.some((tier) => tier.multiplier === replacement), "replacement tier");
+      return { seat, round: round + 1, original: r.baseCards[i], replacement };
+    });
+    console.log("Clutch redraws", evidence.clutch);
+  }
   const finalBalances = await Promise.all(
     [a, b].flatMap((k) => stocks.map((mint) => balance(k.publicKey, mint))),
   );

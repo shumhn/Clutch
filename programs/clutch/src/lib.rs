@@ -44,6 +44,8 @@ const END: u8 = 4;
 const PAID: u8 = 5;
 const VOID: u8 = 6;
 const REFUNDED: u8 = 7;
+// The low two bits track each seat's Clutch use. This bit pins the odds at room creation.
+const CLUTCH_ODDS_V2: u8 = 1 << 7;
 
 #[account]
 #[derive(InitSpace)]
@@ -79,21 +81,49 @@ pub struct Deck {
     pub choices: u8,
 }
 
-fn deal(seed: &[u8; 32], id: &[u8; 16]) -> [u16; 20] {
+fn card_multiplier(roll: u64, clutch: bool) -> u16 {
+    if clutch {
+        return match roll {
+            0..=24999 => 0,
+            25000..=69999 => 1,
+            70000..=94999 => 2,
+            _ => 5,
+        };
+    }
+    match roll {
+        0..=61999 => 0,
+        62000..=91999 => 1,
+        92000..=96999 => 2,
+        97000..=98999 => 5,
+        99000..=99899 => 10,
+        99900..=99998 => 100,
+        _ => 1000,
+    }
+}
+
+fn deal(seed: &[u8; 32], id: &[u8; 16], clutch_v2: bool) -> [u16; 20] {
     core::array::from_fn(|i| {
         let bytes = hashv(&[b"1scratch:clutch-card", id, seed, &[i as u8]]).to_bytes();
         let roll = u64::from_le_bytes(bytes[..8].try_into().unwrap()) % 100_000;
-        match roll {
-            0..=61999 => 0,
-            62000..=91999 => 1,
-            92000..=96999 => 2,
-            97000..=98999 => 5,
-            99000..=99899 => 10,
-            99900..=99998 => 100,
-            _ => 1000,
-        }
+        card_multiplier(roll, i >= 10 && clutch_v2)
     })
 }
+
+impl MatchRoom {
+    fn clutch_v2(&self) -> bool {
+        self.clutch_used & CLUTCH_ODDS_V2 != 0
+    }
+
+    fn commit_draw(&self, seed: &[u8; 32]) -> [u8; 32] {
+        let domain: &[u8] = if self.clutch_v2() {
+            b"1scratch:clutch-deal-v2"
+        } else {
+            b"1scratch:clutch-deal"
+        };
+        hashv(&[domain, &self.id, seed]).to_bytes()
+    }
+}
+
 fn asset_order(seed: &[u8; 32], id: &[u8; 16]) -> [u8; 5] {
     let mut order = [0, 1, 2, 3, 4];
     for i in (1..5).rev() {
@@ -104,7 +134,7 @@ fn asset_order(seed: &[u8; 32], id: &[u8; 16]) -> [u8; 5] {
     order
 }
 fn draw_matches(r: &MatchRoom) -> bool {
-    if r.commitment != hashv(&[b"1scratch:clutch-deal", &r.id, &r.randomness]).to_bytes() {
+    if r.commitment != r.commit_draw(&r.randomness) {
         return false;
     }
     for seat in 0..2 {
@@ -116,10 +146,10 @@ fn draw_matches(r: &MatchRoom) -> bool {
             return false;
         }
     }
-    if r.clutch_used & !3 != 0 || r.phase != 0 || r.round != 5 {
+    if r.clutch_used & !(3 | CLUTCH_ODDS_V2) != 0 || r.phase != 0 || r.round != 5 {
         return false;
     }
-    let drawn = deal(&r.randomness, &r.id);
+    let drawn = deal(&r.randomness, &r.id, r.clutch_v2());
     let order = asset_order(&r.randomness, &r.id);
     for round in 0..5 {
         if r.assets[round] != order[round] {
@@ -211,6 +241,10 @@ pub mod clutch {
             ),
             PRICE,
         )
+    }
+    pub fn open_v2(ctx: Context<Open>, id: [u8; 16], session: Pubkey) -> Result<()> {
+        ctx.accounts.room.clutch_used = CLUTCH_ODDS_V2;
+        open(ctx, id, session)
     }
     pub fn join(ctx: Context<Join>, session: Pubkey) -> Result<()> {
         let r = &mut ctx.accounts.room;
@@ -324,7 +358,7 @@ pub mod clutch {
             return Ok(());
         }
         ctx.accounts.deck.randomness = randomness;
-        r.commitment = hashv(&[b"1scratch:clutch-deal", &r.id, &randomness]).to_bytes();
+        r.commitment = r.commit_draw(&randomness);
         r.state = PLAY;
         r.deadline = Clock::get()?.unix_timestamp + 75;
         Ok(())
@@ -347,7 +381,7 @@ pub mod clutch {
             }
         }
         let seed = ctx.accounts.deck.randomness;
-        let cards = deal(&seed, &r.id);
+        let cards = deal(&seed, &r.id, r.clutch_v2());
         let start = 2 * round as usize;
         r.base_cards[start..start + 2].copy_from_slice(&cards[start..start + 2]);
         r.cards[start..start + 2].copy_from_slice(&cards[start..start + 2]);
@@ -376,7 +410,7 @@ pub mod clutch {
                 return Ok(());
             }
         }
-        let drawn = deal(&ctx.accounts.deck.randomness, &r.id);
+        let drawn = deal(&ctx.accounts.deck.randomness, &r.id, r.clutch_v2());
         for seat in 0..2 {
             if ctx.accounts.deck.choices & (1 << seat) != 0 {
                 let i = 2 * round as usize + seat;
@@ -689,14 +723,14 @@ mod tests {
     }
     #[test]
     fn domains() {
-        assert_ne!(deal(&[1; 32], &[0; 16]), deal(&[1; 32], &[1; 16]));
+        assert_ne!(deal(&[1; 32], &[0; 16], false), deal(&[1; 32], &[1; 16], false));
         assert_eq!(asset_order(&[1; 32], &[0; 16]).iter().copied().collect::<std::collections::BTreeSet<_>>().len(), 5);
     }
     #[test]
     fn draw_proof_rejects_changed_cards_or_seed() {
         let id = [7; 16];
         let seed = [9; 32];
-        let drawn = deal(&seed, &id);
+        let drawn = deal(&seed, &id, false);
         let mut r = MatchRoom {
             id, players: [Pubkey::default(); 2], sessions: [Pubkey::default(); 2], state: END,
             deadline: 0, expires: 0, ready: 0, round: 5, phase: 0, choice_ready: 0,
@@ -709,5 +743,33 @@ mod tests {
         assert!(draw_matches(&r));
         r.cards[4] ^= 1;
         assert!(!draw_matches(&r));
+
+        let revised = deal(&seed, &id, true);
+        assert_eq!(drawn[..10], revised[..10]);
+        r.clutch_used = CLUTCH_ODDS_V2 | 3;
+        r.clutch_at = [2, 2];
+        r.cards[4] = revised[14];
+        r.cards[5] = revised[15];
+        assert!(!draw_matches(&r), "legacy commitment cannot verify new odds");
+        r.commitment = r.commit_draw(&seed);
+        assert!(draw_matches(&r));
+        r.cards[5] ^= 1;
+        assert!(!draw_matches(&r));
+    }
+
+    #[test]
+    fn exact_draw_odds() {
+        for (clutch, expected) in [
+            (false, [62000, 30000, 5000, 2000, 900, 99, 1]),
+            (true, [25000, 45000, 25000, 5000, 0, 0, 0]),
+        ] {
+            let tiers = [0, 1, 2, 5, 10, 100, 1000];
+            let mut counts = [0; 7];
+            for roll in 0..100_000 {
+                let multiplier = card_multiplier(roll, clutch);
+                counts[tiers.iter().position(|&tier| tier == multiplier).unwrap()] += 1;
+            }
+            assert_eq!(counts, expected);
+        }
     }
 }

@@ -36,6 +36,7 @@ import {
   type State,
 } from "@/lib/clutch-chain";
 import { clutchAssets, score } from "@/lib/clutch";
+import { CLUTCH_ODDS_V2, clutchTable, percent } from "@/lib/clutch-odds";
 import { TIERS, TIER_KEYS, tierByMultiplier } from "@/lib/holo-tokens";
 import { playClutchSfx, playFlipSfx, playRipSfx, playWinSfx } from "@/lib/sfx";
 import { HoloCard } from "@/components/holo/HoloCard";
@@ -1078,7 +1079,7 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
                             {used ? "Spent" : "Clutch"}
                           </span>
                           <span className="num text-[11px] opacity-75">
-                            {used ? "One per match" : "Secret redraw"}
+                            {used ? "One per match" : state.clutchUsed & CLUTCH_ODDS_V2 ? "25% chance of 0×" : "Secret redraw"}
                           </span>
                         </button>
                       </div>
@@ -1240,10 +1241,10 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
           <div>
             <h2 className="display text-3xl text-white sm:text-4xl">Pull odds</h2>
             <p className="subhead mt-2 text-lg text-[#94a3b8]">
-              Identical MagicBlock VRF table on every pack.
+              Initial card odds for both players.
             </p>
           </div>
-          <span className="num text-xs text-[#64748b]">Per card draw</span>
+          <span className="num text-xs text-[#64748b]">Per initial draw</span>
         </div>
 
         <ul className="cl-odds-shelf flex gap-4 overflow-x-auto pb-2 pt-6 xl:grid xl:grid-cols-7 xl:overflow-visible">
@@ -1277,6 +1278,18 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
             );
           })}
         </ul>
+        <div className="mt-6">
+          <h3 className="text-lg font-semibold text-white">Clutch redraw odds</h3>
+          <p className="mt-1 text-sm text-slate-400">New matches use the same redraw odds for both players.</p>
+          <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {clutchTable.map(({ multiplier, weight }) => (
+              <div key={multiplier} className="glass flex justify-between gap-2 rounded-xl px-3 py-2">
+                <dt>{multiplier}×</dt>
+                <dd>{percent(weight)}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
       </section>
 
       {/* ---------- REDESIGNED RULES (Asymmetric editorial split, NOT 4-card clone) ---------- */}

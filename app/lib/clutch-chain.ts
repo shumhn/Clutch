@@ -1,3 +1,4 @@
+import { cardMultiplier, CLUTCH_ODDS_V2, DRAW_BUCKETS } from "./clutch-odds";
 import { AnchorProvider, Program, type Idl } from "@coral-xyz/anchor";
 import {
   Connection,
@@ -236,7 +237,7 @@ export class Match {
           })
           .instruction()
       : await m
-          .open(this.bytes, session)
+          .openV2(this.bytes, session)
           .accountsPartial({
             ...a,
             deck: this.deck,
@@ -374,31 +375,19 @@ export async function verify(r: State) {
         ]),
       ),
     );
+  const clutchV2 = Boolean(r.clutchUsed & CLUTCH_ODDS_V2);
+  const domain = clutchV2 ? "1scratch:clutch-deal-v2" : "1scratch:clutch-deal";
   if (
-    hex(Array.from(await hash("1scratch:clutch-deal", r.id, r.randomness))) !==
+    hex(Array.from(await hash(domain, r.id, r.randomness))) !==
     hex(r.commitment)
   )
     return false;
-  if (r.round !== 5 || r.phase !== 0 || r.clutchUsed & ~3) return false;
+  if (r.round !== 5 || r.phase !== 0 || (r.clutchUsed & ~(3 | CLUTCH_ODDS_V2))) return false;
   const drawn: number[] = [];
   for (let i = 0; i < 20; i++) {
     const b = await hash("1scratch:clutch-card", r.id, r.randomness, [i]);
-    const n = Number(new DataView(b.buffer).getBigUint64(0, true) % 100000n);
-    const value =
-      n < 62000
-        ? 0
-        : n < 92000
-          ? 1
-          : n < 97000
-            ? 2
-            : n < 99000
-              ? 5
-              : n < 99900
-                ? 10
-                : n < 99999
-                  ? 100
-                  : 1000;
-    drawn.push(value);
+    const roll = Number(new DataView(b.buffer).getBigUint64(0, true) % BigInt(DRAW_BUCKETS));
+    drawn.push(cardMultiplier(roll, i >= 10 && clutchV2));
   }
   const order = [0, 1, 2, 3, 4];
   for (let i = 4; i > 0; i--) {

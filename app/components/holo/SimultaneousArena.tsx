@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { clutchAssets } from "@/lib/clutch";
+import { cardMultiplier, clutchTable, DRAW_BUCKETS, percent } from "@/lib/clutch-odds";
 import { tierByMultiplier } from "@/lib/holo-tokens";
 import { playClutchSfx, playFlipSfx, playRipSfx, playWinSfx } from "@/lib/sfx";
 import { HoloCard } from "./HoloCard";
@@ -19,16 +20,13 @@ import { TearableFoilPack } from "./ClutchPack";
 import { ConfettiBurst } from "./ConfettiBurst";
 import { RaritySplash } from "./RaritySplash";
 
-const DEMO_ROLL = () => {
-  const r = Math.random() * 100_000;
-  if (r < 62_000) return 0;
-  if (r < 92_000) return 1;
-  if (r < 97_000) return 2;
-  if (r < 99_000) return 5;
-  if (r < 99_900) return 10;
-  if (r < 99_999) return 100;
-  return 1000;
-};
+const demoRoll = (clutch: boolean) =>
+  cardMultiplier(Math.floor(Math.random() * DRAW_BUCKETS), clutch);
+
+function redrawOdds(multiplier: number) {
+  const tier = clutchTable.find((tier) => tier.multiplier === multiplier);
+  return tier && percent(tier.weight);
+}
 
 type DemoMatch = {
   assets: number[];
@@ -48,10 +46,8 @@ const createDemoMatch = (): DemoMatch => {
     const j = Math.floor(Math.random() * (i + 1));
     [order[i], order[j]] = [order[j], order[i]];
   }
-  const baseCards = Array.from({ length: 10 }, DEMO_ROLL);
-  if (baseCards[0] === 0 && baseCards[2] === 0) baseCards[0] = 2;
-  const replacements = Array.from({ length: 10 }, DEMO_ROLL);
-  if (replacements[0] === 0) replacements[0] = 5;
+  const baseCards = Array.from({ length: 10 }, () => demoRoll(false));
+  const replacements = Array.from({ length: 10 }, () => demoRoll(true));
   return {
     assets: order,
     baseCards,
@@ -374,7 +370,7 @@ export function DemoBattle({
                     mult={`${myCard}×`}
                     subtitle={myTier.label}
                     metaLeft={`Round ${roundIdx + 1}`}
-                    metaRight={myTier.odds}
+                    metaRight={match.youSwapped ? redrawOdds(myCard) : myTier.odds}
                     tilt={0.28 + roundIdx * 0.1}
                     width={212}
                   />
@@ -443,7 +439,7 @@ export function DemoBattle({
                     mult={`${rivalCard}×`}
                     subtitle={rivalTier.label}
                     metaLeft={`Round ${roundIdx + 1}`}
-                    metaRight={rivalTier.odds}
+                    metaRight={match.rivalSwapped ? redrawOdds(rivalCard) : rivalTier.odds}
                     tilt={0.62 - roundIdx * 0.08}
                     width={212}
                   />
