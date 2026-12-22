@@ -2,6 +2,7 @@
 node_modules/
 target/
 .next/
+.next-dev/
 out/
 dist/
 build/
@@ -21,6 +22,8 @@ test-ledger/
 *.pem
 *.key
 keys/
+.faucet-ledger.json
+.faucet-ledger.json.lock/
 
 # Local tools, diagnostics, and design review artifacts
 .DS_Store

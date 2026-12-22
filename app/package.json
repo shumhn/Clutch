@@ -1,5 +1,5 @@
 {
-  "name": "scratchers-app",
+  "name": "clutch-app",
   "version": "0.1.0",
   "private": true,
   "engines": {
@@ -12,12 +12,14 @@
   },
   "dependencies": {
     "@coral-xyz/anchor": "0.32.1",
+    "@magicblock-labs/ephemeral-rollups-sdk": "0.18.2",
     "@solana/spl-token": "^0.4.9",
     "@solana/web3.js": "^1.98.0",
     "lucide-react": "^0.460.0",
     "next": "15.5.29",
     "react": "19.2.9",
-    "react-dom": "19.2.9"
+    "react-dom": "19.2.9",
+    "tweetnacl": "1.0.3"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

@@ -1,22 +1,15 @@
 {
-  "name": "stock-scratchers",
+  "name": "clutch",
   "version": "0.1.0",
   "private": true,
-  "description": "VRF scratch cards that pay prizes in tokenized stocks and Solana assets",
+  "description": "Five-round stock pack battles with one Clutch decision",
   "scripts": {
-    "build": "anchor build",
-    "dev:all": "node scripts/dev_all.mjs",
-    "setup:devnet": "tsx scripts/setup_devnet.ts",
-    "keeper": "tsx keeper/src/index.ts",
-    "e2e": "tsx scripts/e2e_scratch.ts",
-    "e2e:sell": "tsx scripts/e2e_sell.ts",
-    "test:sell-guard": "tsx scripts/verify_sell_slippage.ts",
-    "claim": "tsx scripts/claim_card.ts"
-  },
-  "dependencies": {
-    "@coral-xyz/anchor": "0.32.1",
-    "@solana/spl-token": "^0.4.9",
-    "@solana/web3.js": "^1.98.0"
+    "dev": "npm --prefix app run dev",
+    "build": "npm --prefix app run build",
+    "build:program": "anchor build",
+    "test:program": "cargo test -p clutch --lib",
+    "test:devnet": "tsx app/scripts/devnet-clutch.ts",
+    "test:bot": "tsx app/scripts/devnet-clutch-bot.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
