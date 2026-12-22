@@ -12,10 +12,16 @@ const available = (request: Request) => {
     process.env.HOUSE_BOT_ENABLED === "1" && !!process.env.HOUSE_BOT_KEYPAIR_PATH;
 };
 export async function GET(request: Request) {
-  return Response.json({
-    enabled: available(request),
-    address: available(request) ? houseAddress()?.toString() : null,
-  }, { headers: { "Cache-Control": "no-store" } });
+  try {
+    const enabled = available(request);
+    const addr = enabled ? houseAddress()?.toString() ?? null : null;
+    return Response.json({
+      enabled: enabled && !!addr,
+      address: addr,
+    }, { headers: { "Cache-Control": "no-store" } });
+  } catch {
+    return Response.json({ enabled: false, address: null }, { headers: { "Cache-Control": "no-store" } });
+  }
 }
 export async function POST(request: Request) {
   if (!available(request)) return Response.json({ error: "House bot unavailable." }, { status: 503 });

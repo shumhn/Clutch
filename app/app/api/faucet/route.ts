@@ -14,7 +14,7 @@ import { USDC_MINT } from "@/lib/consts";
 export const runtime = "nodejs";
 const RPC = process.env.BASE_RPC ?? "https://rpc.magicblock.app/devnet";
 const SOL_DROP = 60_000_000;
-const USDC_DROP = 12_000_000n;
+const USDC_DROP = 100_000_000n;
 const MIN_SOL = 50_000_000;
 const MIN_USDC = 5_000_000n;
 const MAX_SOL_SPEND = 600_000_000;
@@ -69,7 +69,7 @@ async function lock() {
 
 export async function GET(req: NextRequest) {
   return NextResponse.json(
-    { enabled: enabled(req), network: "devnet", sol: 0.06, mockUsdc: 12 },
+    { enabled: enabled(req), network: "devnet", sol: 0.06, mockUsdc: 100 },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

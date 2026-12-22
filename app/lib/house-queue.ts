@@ -6,7 +6,6 @@ import { USDC_MINT } from "./consts";
 type Seat = { ticket: string; player: string; created: number; started: boolean; pid?: number };
 const globalQueue = globalThis as typeof globalThis & {
   houseQueue?: Map<string, Seat>;
-  houseCount?: number;
 };
 const queue = (globalQueue.houseQueue ??= new Map<string, Seat>());
 export const houseAddress = () => {
@@ -31,7 +30,7 @@ export async function reserveHouse(id: string, ticket: string, player: string) {
       try { process.kill(value.pid, 0); active++; } catch { /* Restartable. */ }
     }
   }
-  if ((globalQueue.houseCount ?? 0) >= 5 || active >= 3) return false;
+  if (active >= 3) return false;
   const bot = houseAddress();
   if (!bot || bot.equals(new PublicKey(player))) return false;
   const base = new Connection(process.env.BASE_RPC ?? "https://rpc.magicblock.app/devnet", "confirmed");
@@ -42,7 +41,6 @@ export async function reserveHouse(id: string, ticket: string, player: string) {
   if (sol < 30_000_000 || !usdc || BigInt(usdc.value.amount) < 5_000_000n)
     return false;
   queue.set(id, { ticket, player, created: now, started: false });
-  globalQueue.houseCount = (globalQueue.houseCount ?? 0) + 1;
   return true;
 }
 export function houseSeat(id: string, ticket: string) {
@@ -50,4 +48,8 @@ export function houseSeat(id: string, ticket: string) {
   return seat && seat.ticket === ticket && Date.now() - seat.created < 10 * 60_000
     ? seat
     : null;
+}
+export function releaseHouse(id: string, ticket: string) {
+  const seat = queue.get(id);
+  if (seat?.ticket === ticket && !seat.started) queue.delete(id);
 }
