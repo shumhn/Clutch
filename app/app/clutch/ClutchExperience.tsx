@@ -664,7 +664,7 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
                   : "Human first, then funded House bot · 5 mock USDC each"
                 : publicHost
                   ? "Wallet-free demo · funded devnet wallets needed for on-chain friend matches"
-                  : "5 devnet mock USDC entry · 0.035 SOL session refunded"}
+                  : "5 devnet mock USDC entry · 0.035 SOL session funding"}
             </p>
             {recent.length > 0 && (
               <div className="num mt-4 flex flex-wrap items-center gap-2 text-[11px] text-[#94a3b8]">

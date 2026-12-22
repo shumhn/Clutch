@@ -18,6 +18,7 @@ export default function ConnectButton() {
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [guestAvailable, setGuestAvailable] = useState<boolean | null>(null);
+  const [guestOffer, setGuestOffer] = useState<string | null>(null);
   const menuRoot = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const installed = typeof window === "undefined" ? [] : detectWallets();
@@ -27,7 +28,10 @@ export default function ConnectButton() {
     closeButton.current?.focus();
     fetch("/api/faucet", { cache: "no-store" })
       .then((response) => response.json())
-      .then((value) => setGuestAvailable(value.enabled === true))
+      .then((value) => {
+        setGuestAvailable(value.enabled === true);
+        setGuestOffer(`${value.sol} devnet SOL · ${value.mockUsdc} mock USDC`);
+      })
       .catch(() => setGuestAvailable(false));
     const escape = (event: KeyboardEvent) => {
       if (event.key === "Escape") setModal(false);
@@ -128,7 +132,7 @@ export default function ConnectButton() {
 
             <button type="button" onClick={playInstantly} disabled={connecting} className="mt-7 flex min-h-[72px] w-full items-center gap-4 rounded-2xl bg-[#22d3ee] px-4 text-left text-[#03151c] transition hover:bg-[#67e8f9] disabled:opacity-50">
               <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-black/10"><Zap size={23} /></span>
-              <span className="flex-1"><strong className="block text-base">{connecting ? "Setting up your wallet…" : "Play instantly"}</strong><span className="block text-xs font-medium opacity-65">{guestAvailable === true ? "Browser guest wallet · 100 mock USDC on devnet" : "Checking guest funding…"}</span></span>
+              <span className="flex-1"><strong className="block text-base">{connecting ? "Setting up your wallet…" : "Play instantly"}</strong><span className="block text-xs font-medium opacity-65">{guestAvailable === true ? `Browser guest wallet · ${guestOffer}` : "Checking guest funding…"}</span></span>
               <span className="text-xl">↗</span>
             </button>
 

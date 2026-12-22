@@ -1,4 +1,4 @@
-/** Bounded, local-only devnet starter funds. The mint key stays on the server. */
+/** Devnet starter funds. Public grants come from a finite server-side treasury. */
 import { NextRequest, NextResponse } from "next/server";
 import { readFile, writeFile, mkdir, rmdir, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -6,9 +6,9 @@ import {
   Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction,
 } from "@solana/web3.js";
 import {
-  createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction,
+  createAssociatedTokenAccountInstruction, createTransferCheckedInstruction,
   getAccount, getAssociatedTokenAddressSync, getMint,
-  getOrCreateAssociatedTokenAccount, mintTo,
+  getOrCreateAssociatedTokenAccount, mintTo, TokenAccountNotFoundError,
 } from "@solana/spl-token";
 import { USDC_MINT } from "@/lib/consts";
 
@@ -16,6 +16,8 @@ export const runtime = "nodejs";
 const RPC = process.env.BASE_RPC ?? "https://rpc.magicblock.app/devnet";
 const SOL_DROP = 60_000_000;
 const USDC_DROP = 100_000_000n;
+const PUBLIC_SOL_DROP = 500_000_000;
+const PUBLIC_USDC_DROP = 50_000_000n;
 const MIN_SOL = 50_000_000;
 const MIN_USDC = 5_000_000n;
 const MAX_SOL_SPEND = 600_000_000;
@@ -60,7 +62,10 @@ async function fundPublic(owner: PublicKey) {
   const guestAta = getAssociatedTokenAddressSync(USDC_MINT, owner);
   const [sol, guestTokens] = await Promise.all([
     connection.getBalance(owner),
-    getAccount(connection, guestAta).catch(() => null),
+    getAccount(connection, guestAta).catch((error) => {
+      if (error instanceof TokenAccountNotFoundError) return null;
+      throw error;
+    }),
   ]);
   // An ATA remains after its balance is spent, so the same wallet cannot claim twice.
   if (guestTokens) {
@@ -72,12 +77,13 @@ async function fundPublic(owner: PublicKey) {
   const [source, reserve] = await Promise.all([
     getAccount(connection, sourceAta), connection.getBalance(treasury.publicKey),
   ]);
-  if (source.amount < USDC_DROP || reserve < SOL_DROP + 20_000_000)
+  if (source.amount < PUBLIC_USDC_DROP || reserve < PUBLIC_SOL_DROP + 20_000_000)
     throw Error("Guest starter funds are temporarily exhausted.");
   const tx = new Transaction().add(
-    SystemProgram.transfer({ fromPubkey: treasury.publicKey, toPubkey: owner, lamports: SOL_DROP }),
-    createAssociatedTokenAccountIdempotentInstruction(treasury.publicKey, guestAta, owner, USDC_MINT),
-    createTransferCheckedInstruction(sourceAta, USDC_MINT, guestAta, treasury.publicKey, USDC_DROP, 6),
+    SystemProgram.transfer({ fromPubkey: treasury.publicKey, toPubkey: owner, lamports: PUBLIC_SOL_DROP }),
+    // Non-idempotent creation also prevents simultaneous requests from funding twice.
+    createAssociatedTokenAccountInstruction(treasury.publicKey, guestAta, owner, USDC_MINT),
+    createTransferCheckedInstruction(sourceAta, USDC_MINT, guestAta, treasury.publicKey, PUBLIC_USDC_DROP, 6),
   );
   const latest = await connection.getLatestBlockhash("confirmed");
   tx.feePayer = treasury.publicKey;
@@ -117,8 +123,10 @@ async function lock() {
 }
 
 export async function GET(req: NextRequest) {
+  const localOnly = local(req);
   return NextResponse.json(
-    { enabled: enabled(req), network: "devnet", sol: 0.06, mockUsdc: 100 },
+    { enabled: enabled(req), network: "devnet", sol: localOnly ? 0.06 : 0.5,
+      mockUsdc: localOnly ? 100 : 50, repeatable: localOnly },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

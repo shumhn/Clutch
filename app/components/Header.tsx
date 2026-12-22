@@ -23,7 +23,7 @@ export default function Header() {
   useEffect(() => {
     fetch("/api/faucet", { cache: "no-store" })
       .then((r) => r.json())
-      .then((v) => setFaucetAvailable(v.enabled === true))
+      .then((v) => setFaucetAvailable(v.enabled === true && v.repeatable === true))
       .catch(() => setFaucetAvailable(false));
   }, []);
 
