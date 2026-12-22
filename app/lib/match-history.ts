@@ -15,7 +15,7 @@ export type Receipt = {
 };
 
 const names: Record<string, string> = {
-  open: "Open room", join: "Join match", route: "Delegate packs",
+  open: "Open room", open_v2: "Open room", join: "Join match", route: "Delegate packs",
   shuffle: "Request shuffle", dealt: "VRF deal", finish: "Commit result",
   process_undelegation: "Return to Solana", refund: "Refund entries",
 };

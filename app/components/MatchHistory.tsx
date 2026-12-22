@@ -3,12 +3,20 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Check, ChevronDown, Copy, RefreshCw } from "lucide-react";
 import { useConnection } from "./Providers";
-import type { State } from "@/lib/clutch-chain";
+import { TEE, type State } from "@/lib/clutch-chain";
 import { fetchHistory, savedReceipts, type Network, type Receipt } from "@/lib/match-history";
 
 function HistoryRow({ row, network }: { row: Receipt; network: Network }) {
   const [copied, setCopied] = useState("");
   const sig = row.signature;
+  const explorer = new URL(`https://explorer.solana.com/tx/${sig}`);
+  if (network === "MagicBlock") {
+    // Use the public receipt endpoint. The authenticated game RPC stays in Clutch.
+    explorer.searchParams.set("cluster", "custom");
+    explorer.searchParams.set("customUrl", TEE);
+  } else {
+    explorer.searchParams.set("cluster", "devnet");
+  }
   return (
     <details className="group border-t border-white/10">
       <summary className="flex cursor-pointer list-none items-center gap-2 py-3 text-sm">
@@ -34,10 +42,10 @@ function HistoryRow({ row, network }: { row: Receipt; network: Network }) {
             {copied === "Copied" ? <Check size={13} /> : <Copy size={13} />}
             {copied || "Copy signature"}
           </button>
-          {network === "Solana" && (
-            <a className="inline-flex items-center gap-1" target="_blank" rel="noreferrer"
-              href={`https://explorer.solana.com/tx/${sig}?cluster=devnet`}>Solana Explorer <ArrowUpRight size={14} /></a>
-          )}
+          <a className="inline-flex items-center gap-1" target="_blank" rel="noreferrer"
+            href={explorer.toString()}>
+            {network === "Solana" ? "Solana Explorer" : "Explorer · MagicBlock RPC"} <ArrowUpRight size={14} />
+          </a>
         </div>
       </div>
     </details>
@@ -105,7 +113,7 @@ export default function MatchHistory({ id, state }: { id: string; state: State }
       </div>
       <p className="text-xs leading-5 text-slate-400">
         {network === "Solana" ? "Entries, settlement and session returns. Late returns may take a few seconds to appear." :
-          "Private rollup activity, including draws and player moves. Expand a row to copy its signature."}
+          "Private rollup activity, including draws and player moves. Explorer may ask you to approve the MagicBlock RPC."}
       </p>
       <p className="num my-3 text-xs text-slate-300" role="status">
         {rows.length} transactions · {failures} failed {loading && " · Syncing…"}
