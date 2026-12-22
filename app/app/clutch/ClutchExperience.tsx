@@ -103,7 +103,9 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
   const [searching, setSearching] = useState(false);
   const [publicHost, setPublicHost] = useState(false);
   const [quickMatchAvailable, setQuickMatchAvailable] = useState(false);
-  const hideQuickMatch = publicHost && !quickMatchAvailable;
+  const hasRemoteBot = Boolean(process.env.NEXT_PUBLIC_QUICK_MATCH_BACKEND);
+  const [botOnly, setBotOnly] = useState(hasRemoteBot);
+  const hideQuickMatch = publicHost && !hasRemoteBot && !quickMatchAvailable;
   const [demoOpen, setDemoOpen] = useState(false);
   const [sfx, setSfx] = useState(true);
   const router = useRouter();
@@ -238,10 +240,11 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
       .then((response) => response.json())
       .then((data) => {
         setHouseAddress(data.address || "");
+        setBotOnly(hasRemoteBot || Boolean(data.botOnly));
         setQuickMatchAvailable(Boolean(data.quickMatch && data.enabled));
       })
       .catch(() => {});
-  }, []);
+  }, [hasRemoteBot]);
   useEffect(() => {
     if (!who) return;
     const ids = JSON.parse(
@@ -615,7 +618,7 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
   const rivalUsed = !!(state && state.clutchUsed & (1 << rivalSeat));
 
   if (!isRoom && searching && who && !hideQuickMatch) {
-    return <QuickMatch key={who.toString()} player={who.toString()}
+    return <QuickMatch key={who.toString()} player={who.toString()} botOnly={botOnly}
       status={entryStatus} error={error} onMatch={enterQuickMatch}
       onCancel={() => { setError(""); setSearching(false); }} />;
   }
@@ -713,6 +716,7 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
             <p className="mt-3 text-sm text-slate-300" role="status">
               {wallet.connecting ? "Connecting your wallet…"
                 : hideQuickMatch ? "Play five rounds without a wallet."
+                : botOnly ? "Play the House Bot on Solana devnet."
                 : `No player in ${SEARCH_MS / 1000}s? The House Bot steps in.`}
             </p>
             <button
@@ -1315,7 +1319,9 @@ export default function ClutchExperience({ initialRoomId = "" }: { initialRoomId
                 title: "Stake 5 mock USDC each",
                 body: hideQuickMatch
                   ? "The live demo needs no wallet. On-chain friend challenges need two funded devnet wallets; Quick match is unavailable on this deployment."
-                  : "Quick match looks for a player for 2 seconds, then pairs you with the House Bot. You can also invite a friend by link.",
+                  : botOnly
+                    ? "Quick match pairs you with the House Bot. You can also invite a friend by link."
+                    : "Quick match looks for a player for 2 seconds, then pairs you with the House Bot. You can also invite a friend by link.",
                 accent: "text-[#22d3ee]",
               },
               {

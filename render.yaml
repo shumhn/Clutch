@@ -1,16 +1,15 @@
-# Single always-on Node.js service for Clutch + Quick Play + House bot.
-# Deploy via Render Blueprint after pushing to main, then add the secret
-# keypair JSON arrays (sync: false) directly in the Render dashboard.
+# Node.js service for the Clutch devnet House Bot.
+# The Vercel app proxies only matchmaking and bot requests here.
 services:
   - type: web
-    name: clutch
+    name: clutch-quick-play
     runtime: node
     repo: https://github.com/shumhn/Clutch
     branch: main
     plan: free # Upgrade to starter for an always-on instance (no sleep / cold start).
     buildCommand: npm ci --include=dev && npm --prefix app ci --include=dev && npm --prefix app run build
     startCommand: npm --prefix app run start -- -H 0.0.0.0 -p $PORT
-    healthCheckPath: /clutch
+    healthCheckPath: /api/clutch-bot
     envVars:
       - key: NODE_VERSION
         value: "22"
@@ -24,9 +23,5 @@ services:
         value: "1"
       - key: HOUSE_BOT_KEYPAIR
         sync: false
-      - key: FAUCET_PUBLIC_ENABLED
-        value: "1"
-      - key: FAUCET_PUBLIC_KEYPAIR
-        sync: false
-      - key: COINGECKO_API_KEY
-        sync: false
+      - key: QUICK_MATCH_ORIGIN
+        value: https://clutch-pack.vercel.app

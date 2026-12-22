@@ -105,9 +105,10 @@ export function MatchStage({
 }
 
 export default function QuickMatch({
-  player, onMatch, onCancel, status, error,
+  player, onMatch, onCancel, status, error, botOnly,
 }: {
   player: string;
+  botOnly: boolean;
   onMatch: (pair: Pairing, ticket: string) => Promise<boolean>;
   onCancel: () => void;
   status: string;
@@ -133,17 +134,32 @@ export default function QuickMatch({
       signal: leave ? undefined : controller.signal,
       keepalive: leave,
     });
-    let timeout = window.setTimeout(() => controller.abort(), 12_000);
+    // The first request can wake the public host.
+    let timeout = window.setTimeout(() => controller.abort(), botOnly ? 90_000 : 12_000);
     const cancel = () => {
       window.clearTimeout(timeout);
+      if (!handedOff) controller.abort();
       if (submitted && !handedOff) {
         submitted = false;
-        controller.abort();
         void post(true).catch(() => {});
       }
     };
     async function search() {
       try {
+        if (process.env.NEXT_PUBLIC_QUICK_MATCH_BACKEND) {
+          // A sleeping Render service may respond with a loading page or a
+          // transient gateway error. Get a live response before reserving a seat.
+          while (!controller.signal.aborted) {
+            const health = await fetch("/api/clutch-bot", {
+              cache: "no-store",
+              signal: controller.signal,
+            }).then((response) => response.ok ? response.json() : null).catch(() => null);
+            if (health?.enabled) break;
+            if (health?.enabled === false) throw Error("House Bot is unavailable. Try again shortly.");
+            await new Promise((resolve) => window.setTimeout(resolve, 1500));
+          }
+          controller.signal.throwIfAborted();
+        }
         submitted = true;
         for (let i = 0; i < 2; i++) {
           const response = await post();
@@ -181,19 +197,19 @@ export default function QuickMatch({
       window.removeEventListener("pagehide", cancel);
       cancel();
     };
-  }, [player, attempt]);
+  }, [player, attempt, botOnly]);
 
   const issue = failure || error;
   return (
-    <MatchStage key={attempt} player={player} rival={pair?.rival} bot={fallback || pair?.bot}
+    <MatchStage key={attempt} player={player} rival={pair?.rival} bot={botOnly || fallback || pair?.bot}
       failed={!!issue} step={pair ? 1 : 0}
-      status={issue || (pair ? status : fallback ? "Connecting to the House Bot…"
+      status={issue || (pair ? status : (botOnly || fallback) ? "Connecting to the House Bot…"
         : "Looking for a player for 2 seconds, then the House Bot steps in.")}>
       {failure && <button className="button-primary" onClick={() => {
         setFailure(""); setPair(undefined); setFallback(false); setAttempt((n) => n + 1);
       }}>Try again</button>}
       {(!pair || issue) && <button className="button-secondary" onClick={onCancel}>
-        <X size={16} />{issue ? "Back to lobby" : "Cancel search"}
+        <X size={16} />{issue ? "Back to lobby" : botOnly ? "Cancel" : "Cancel search"}
       </button>}
     </MatchStage>
   );

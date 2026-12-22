@@ -7,7 +7,7 @@ Clutch is a **devnet demo**. Its mock USDC and mock stock tokens are test assets
 ## Try it
 
 - **[Try live demo](https://clutch-pack.vercel.app/clutch?demo=1)** plays five rounds in your browser without a wallet or on-chain transactions.
-- **[Quick match](http://localhost:3000/clutch)** runs locally. It searches for a player for two seconds, then tries the funded House Bot. The in-memory queue and bot worker require a persistent server, so the public site leads with the demo.
+- **[Quick match](https://clutch-pack.vercel.app/clutch)** starts an on-chain devnet match against the funded House Bot. Local installs can search for another player for two seconds before offering the House Bot.
 - **[Challenge a friend](https://clutch-pack.vercel.app/clutch)** opens a devnet room you can share by link. Both players need funded devnet wallets.
 
 With the guest treasury enabled and funded, **Connect wallet → Play instantly** creates a browser wallet and requests **0.5 devnet SOL and 50 mock USDC** for a new guest. Clearing browser storage loses access to that wallet.
@@ -16,7 +16,7 @@ Music starts automatically where the browser allows it. Otherwise, the first int
 
 ## How a match works
 
-1. **Choose a rival.** Challenge a friend by link, or use local Quick match. Quick match searches for a person for two seconds, then reserves a separately funded House bot if none appears. Each seat enters with 5 **mock** USDC.
+1. **Choose a rival.** Challenge a friend by link or use Quick match to play the separately funded House Bot. Each seat enters with 5 **mock** USDC.
 2. **Open five cards.** Both players rip and scratch one card per round. One MagicBlock VRF seed determines the stock order, base cards, and sealed replacement cards. The unused draws remain private during play.
 3. **Make one decision.** Keep your revealed card or spend your single **Clutch** to replace it. Both seats lock choices before the replacement is shown. The discarded card cannot return.
 4. **Verify and settle.** The program checks the committed VRF seed and Clutch choices, calculates the final score, and pays each fixed mock stock-token prize on Solana devnet. A tie preserves each player's own prizes.
@@ -85,7 +85,7 @@ npm run test:program
 
 ## Deploy on Vercel
 
-The existing Vercel project uses **Root Directory `app`**, **Node.js 22.x**, **Install Command `npm ci`**, and **Build Command `npm run build`**. Set `COINGECKO_API_KEY` as a server-side project variable to display reference quotes. Keep local faucet and bot keys off Vercel. A durable shared queue and separate long-running bot worker are required before public Quick match can make the same claim as the local demo.
+The existing Vercel project uses **Root Directory `app`**, **Node.js 22.x**, **Install Command `npm ci`**, and **Build Command `npm run build`**. Set `COINGECKO_API_KEY` as a server-side project variable to display reference quotes. Set `NEXT_PUBLIC_QUICK_MATCH_BACKEND` in the Vercel project to the URL of the Render service. Vercel forwards the two Quick match API routes to Render, where the existing bot process runs with a server-only devnet key. Wallets and guest funding remain on the Vercel origin. Render Free can take about a minute to wake after idle time.
 
 ## Repository map
 
